@@ -1,0 +1,23 @@
+[PROMPT]\
+继续完成 Lab5 模块二的程序启动与 exec 部分。这一轮接通 init_main、user_main、kernel_execve、do_execve 与已经实现的 load_icode；do_wait 留到下一轮和组员的 fork、exit 一起验证。\
+\
+[RELY]\
+沿用当前独立开发分支 module2/2413671-elf-loader 和已验证的 load_icode，不重新建立工程。先核对当前工作区与远端 lab5 是否出现组员更新，保留他们的修改。\
+\
+已知 load_icode 要求 current->mm 为 NULL、使用启动页表，ELF 缓冲区在调用期间保持内核可读；成功后装好新映像和 trapframe，但不会自行跳到 U 态。当前 sys_exec 会把用户提供的 name、len、binary、size 传给 do_execve。kernel_execve 则使用内核中嵌入的用户 ELF。\
+\
+[GUARANTEE]\
+正式源码只改模块二负责的 proc.c。保留模块一、三、四及公共内存管理实现，不为通过链接在正式工程中补写其他成员函数。继续保留实际提示词、错误和验证记录；不运行 clean/grade，不提交或推送。\
+\
+[SPECIFICATION]\
+1\. 实现 do_execve，分别处理首次从内核线程启动程序，以及已有用户地址空间时替换程序。先弄清用户指针在当前 Sv39/SUM 设置下能否直接由内核读取；不能只凭 user_mem_check 通过就直接 memcpy。对名称和 ELF 长度设置合理边界，先安全保存旧地址空间中的必要输入，再切回启动页表并按引用计数释放旧 mm。调用 load_icode 后正确设置进程名。明确旧映像已经销毁而新映像装载失败时如何退出，避免返回到已失效的用户代码。\
+\
+2\. 实现 kernel_execve。调用 do_execve 成功后，使用工程现有的 forkrets(current->tf) 进入 Trap 返回路径；核对此时硬件 satp、current->pgdir、trapframe 和返回用户态的条件。失败路径应返回明确错误，交给调用方处理。普通用户 SYS_exec 应沿原有 syscall 返回路径使用新 trapframe。\
+\
+3\. 实现 user_main，按照 Makefile 的 TEST/TESTSTART/TESTSIZE 选择嵌入的用户程序，默认运行 hello。检查链接器生成的 \_start/\_size 符号用法，不能解引用 \_size。实现 init_main 创建 user_main、检查创建失败并准备等待回收；不要让 initproc 意外返回并调用尚未完成的退出路径。需要 do_wait 才能完成的部分，明确指出依赖。\
+\
+4\. 处理函数声明顺序和模块二标记，保证没有隐式声明、重复定义或误用定义在后面的宏。先单独编译正式 proc.c，再尝试整核构建，记录仍缺少哪些组员函数。\
+\
+5\. 在独立验证副本中做能够独立完成的启动测试：至少确认 init_main 实际创建 user_main，默认 hello 和 TEST 指定程序的选择有效，kernel_execve 经 forkrets/sret 进入 U 态，并在首次用户 ecall 观察到 cause=8、SPP=0。临时测试桩只能放在验证副本；不得据此声称正式工程全部通过。另测无效用户指针、截断 ELF、装载失败，以及用户 exec 输入来自旧地址空间的情形。\
+\
+完成后说明四个函数各做了什么、实际运行到哪一步、正式构建仍被哪些组员工作阻塞，并列出下一轮 do_wait 需要与模块三、四对齐的具体接口。

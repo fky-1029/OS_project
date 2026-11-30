@@ -1,0 +1,70 @@
+
+OpenSBI v0.4 (Jul  2 2019 11:53:53)
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name          : QEMU Virt Machine
+Platform HART Features : RV64ACDFIMSU
+Platform Max HARTs     : 8
+Current Hart           : 0
+Firmware Base          : 0x80000000
+Firmware Size          : 112 KB
+Runtime SBI Version    : 0.1
+
+PMP0: 0x0000000080000000-0x000000008001ffff (A)
+PMP1: 0x0000000000000000-0xffffffffffffffff (A,R,W,X)
+DTB Init
+HartID: 0
+DTB Address: 0x82200000
+Physical Memory from DTB:
+  Base: 0x0000000080000000
+  Size: 0x0000000008000000 (128 MB)
+  End:  0x0000000087ffffff
+DTB init completed
+(THU.CST) os is loading ...
+
+Special kernel symbols:
+  entry  0xc020004a (virtual)
+  etext  0xc0206dc4 (virtual)
+  edata  0xc0299670 (virtual)
+  end    0xc029e0c0 (virtual)
+Kernel executable memory footprint: 633KB
+memory management: default_pmm_manager
+Physical memory detected: [0x0000000080000000, 0x0000000088000000), size 0x0000000008000000
+check_alloc_page() succeeded!
+check_pgdir() succeeded!
+check_boot_pgdir() succeeded!
+use SLOB allocator
+kmalloc_init() succeeded!
+check_vma_struct() succeeded!
+check_vmm() succeeded.
+[module2] PCB fields and kernel-thread context PASS
+[module2] caller precondition rejection PASS
+[module2] 30 malformed/boundary rejection cases PASS
+[module2] shared-page/unsorted/pure-BSS/cross-page/no-access/unaligned/empty layouts PASS
+[module2] allocation rollback PASS: 264 page sites, 4 heap sites
+[module2] public exit_range premature-free and empty-parent-leak REPRODUCED
+[module2] real ELF badarg content/BSS/stack PASS
+[module2] real ELF badsegment content/BSS/stack PASS
+[module2] real ELF divzero content/BSS/stack PASS
+[module2] real ELF exit content/BSS/stack PASS
+[module2] real ELF faultread content/BSS/stack PASS
+[module2] real ELF faultreadkernel content/BSS/stack PASS
+[module2] real ELF forktest content/BSS/stack PASS
+[module2] real ELF forktree content/BSS/stack PASS
+[module2] real ELF hello content/BSS/stack PASS
+[module2] real ELF pgdir content/BSS/stack PASS
+[module2] real ELF softint content/BSS/stack PASS
+[module2] real ELF spin content/BSS/stack PASS
+[module2] real ELF testbss content/BSS/stack PASS
+[module2] real ELF waitkill content/BSS/stack PASS
+[module2] real ELF yield content/BSS/stack PASS
+[module2] aggregate page/heap balance PASS
+[module2] U-mode ecall via unchanged trapentry PASS
+[module2] ALL SPECIALIST CHECKS PASS (not full Lab5)

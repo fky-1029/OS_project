@@ -1,0 +1,16 @@
+{
+  "unchanged_functions": {
+    "init_main": "57888a68c0c4fbed249cfce18da86cf87c1b5833e6981a07d9c6b7801b00704a",
+    "alloc_proc": "edb4e3399d87e108b68686bdd1bbd6b8d9faa3749d070be7da9a873b3df2187b",
+    "kernel_thread": "504ded0188b55a107df372f2a2084029c98cf9e16d4bf525baf55422f7bbd9d1",
+    "load_icode": "7654c7ce3f6e780cd18ee4e771e3d54fc62dc09ed1f77cb1bb3c7617dad81fa0",
+    "do_execve": "1c6c98252fe268a668a0c5a51144a726d7fead37445ce45904253c41044b3a81",
+    "kernel_execve": "1b82181f8bfe5da55ca4ca4e1292da417fc00a774a40dab2fa086f3447d3ffda",
+    "user_main": "1e8895ed0974e645e00eb4c7f653dc4c83f14bf10d028caf467e30e8bb7c6cb7",
+    "copy_mm": "55198cfe4495ee42af665a29780bede32021d35a2f178af9a521b7e1603544e0",
+    "do_fork": "1e8632f90016102fa8d6502496e996958799dc79db9751dbb04f425c610d9025",
+    "do_exit": "92359e22dd432884f902a5816906e35ce36d947603bfd5aae3a309c2b78da608",
+    "set_links": "df03d579c3271a01ef0ab13ae179a56e1428a4c56e76ce92600a70b078cfebe8",
+    "remove_links": "b4bac7eb7572345a44044a18cd068f234dd32a5279859aa6dd6004c4029f398c"
+  }
+}

@@ -1,0 +1,23 @@
+
+Elf 文件类型为 EXEC (可执行文件)
+Entry point 0x800020
+There are 4 program headers, starting at offset 64
+
+程序头：
+  Type           Offset             VirtAddr           PhysAddr
+                 FileSiz            MemSiz              Flags  Align
+  RISCV_ATTRIBUT 0x00000000000019f8 0x0000000000000000 0x0000000000000000
+                 0x0000000000000074 0x0000000000000000  R      0x1
+  LOAD           0x0000000000001020 0x0000000000800020 0x0000000000800020
+                 0x00000000000009d8 0x00000000000009d8  R E    0x1000
+  LOAD           0x0000000000001000 0x0000000000801000 0x0000000000801000
+                 0x0000000000000000 0x0000000000400000  RW     0x1000
+  GNU_STACK      0x0000000000000000 0x0000000000000000 0x0000000000000000
+                 0x0000000000000000 0x0000000000000000  RW     0x10
+
+ Section to Segment mapping:
+  段节...
+   00     .riscv.attributes 
+   01     .text .rodata 
+   02     .bss.bigarray 
+   03     

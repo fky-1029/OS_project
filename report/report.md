@@ -16,7 +16,7 @@
 |------|----------------|
 | 2413406-黄婉文 | 功能模块一，分支任务，challenge |
 | 2413396-范珂祎 | [练习或模块名称] |
-| 2413671-吕旭婧 | [练习或模块名称] |
+| 2413671-吕旭婧 | 功能模块二：创建加载第一个用户进程（八个函数及模块二独立验证） |
 
 实验报告如何分工？
 
@@ -24,7 +24,7 @@
 |------|----------------|
 | 2413406-黄婉文 | 功能模块一，分支任务，challenge，代码迁移 |
 | 2413396-范珂祎 | [练习或模块名称] |
-| 2413671-吕旭婧 | [练习或模块名称] |
+| 2413671-吕旭婧 | 模块二实现、实际提示词、调试记录与验证证据 |
 
 ---
 
@@ -48,7 +48,7 @@
 |------|------------|---------|------|
 | 2413406-黄婉文 | DeepSeek Harness | DeepSeek-Flash | 无 |
 | 2413396-范珂祎 | | | |
-| 2413671-吕旭婧 | | | |
+| 2413671-吕旭婧 | Codex 桌面应用（版本待核实） | 待核实：各轮具体模型型号/版本未取得完整记录 | 按检查、装载、exec、wait 四阶段辅助实现与验证 |
 
 **说明：**
 - **AI 编程工具**：指具体使用的终端工具、编辑器插件、桌面应用或浏览器界面
@@ -318,81 +318,163 @@ sys_pgdir
 
 ### 功能模块二：创建加载第一个用户进程功能
 
-**负责人：** [学号-姓名]
+**负责人：** 2413671-吕旭婧
 
 #### 模块功能描述
+
+我负责把已经能运行的内核线程，继续推进到装入和运行第一个用户程序，并实现程序替换和父进程等待回收。八个函数已在当前 `module2/2413671-elf-loader` 工作区实现，正式文件是 [code/kern/process/proc.c](../code/kern/process/proc.c)。开发基线为 `cca2559f3a3231e1cccd75d34cd9b7f041a91d82`，不是一个已经完成全组功能的版本。
+
+这里需要区分三件事：模块二代码已实现；正式 `proc.c` 单文件编译通过；相关行为在独立验证副本中运行通过。正式整核最后一次链接仍缺少 `do_yield`、`do_kill`，而 `do_exit` 仍是占位，`do_fork/copy_mm` 也没有完成 Lab5 的父子关系和用户地址空间处理。因此，本节不表示全组实验或 `make grade` 已通过。
 
 **需要实现/修改的函数：**
 
 ```c
-// 列出本模块涉及的所有函数签名
-void example_function(void);
-int another_function(int arg);
+static int init_main(void *arg);
+static struct proc_struct *alloc_proc(void);
+int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags);
+int do_wait(int pid, int *code_store);
+static int user_main(void *arg);
+static int kernel_execve(const char *name, unsigned char *binary, size_t size);
+int do_execve(const char *name, size_t len, unsigned char *binary, size_t size);
+static int load_icode(unsigned char *binary, size_t size);
 ```
 
-**功能说明：**
+为了理解这些函数，我把几个术语整理如下。
 
-[简要描述该模块的功能，包括：
-- 该模块在整个系统中的作用
-- 需要处理的主要场景
-- 与其他模块的交互关系]
+| 术语 | 在本实验中的意思 |
+|---|---|
+| PCB，即 `proc_struct` | 内核保存的一份进程记录，包含 PID、状态、父子关系、内核栈、地址空间和现场等信息。它不是用户程序本身。 |
+| ELF | 编译链接得到的可执行文件格式。文件头说明入口在哪里，程序头说明哪些内容要装入内存、装到哪里、需要什么权限。 |
+| VMA | 记录某段虚拟地址允许怎样使用，例如代码区可读可执行、数据区可读可写。它只描述区域，不代表物理页已经分配。 |
+| 页表 | 把虚拟地址对应到实际物理页，同时保存读、写、执行和用户访问权限。`mm->pgdir` 是内核可访问的指针，`proc->pgdir` 保存写入 satp 所需的物理地址。 |
+| trapframe | 异常入口保存的一份寄存器现场，里面包括通用寄存器、入口地址和状态位。返回时可以按它恢复到用户程序。 |
+| U 态 | CPU 运行用户程序的权限级别。用户程序通过 ecall 请求内核服务，不能随意执行内核操作。 |
+| 僵尸进程 | 已经结束运行，但还保留退出码和 PCB 等信息，等待父进程确认和回收的进程。 |
 
-#### 最终提示词
+**整体调用链：**
 
-以下是经过迭代优化后，最终成功实现该功能的提示词：
+```text
+proc_init
+  → init_main：创建 user_main 内核线程，并等待子进程
+  → user_main：选择嵌入的用户 ELF
+  → kernel_execve
+  → do_execve：准备输入、处理旧地址空间
+  → load_icode：装入程序并填写用户 trapframe
+  → 返回 kernel_execve → forkrets → __trapret → sret
+  → 用户 _start → umain → main
+```
 
-````markdown
+这里的箭头中包含创建线程后经调度执行的过程，不是几个普通 C 函数连续调用。前文整体逻辑把“构造 trapframe”概括在 `kernel_execve` 上；本实现中，具体填写用户入口、栈和状态位的是 `load_icode`，`kernel_execve` 检查装载结果后接入已有的返回汇编。只调用 `do_execve` 并返回 C 函数，还不能说明 CPU 已经进入 U 态。
 
-[按照提示词模板，给出具体的提示词]
+另外两条路径是：
 
-````
+```text
+用户替换程序：ecall → exception_handler → syscall → sys_exec
+            → do_execve → load_icode → 原 syscall/trap 返回 → 新用户入口
 
-#### 实现迭代过程
+父进程回收：init_main 或 sys_wait → do_wait
+          → 有活子进程时睡眠 → 子进程退出并唤醒父进程
+          → 再检查僵尸 → 写退出码 → 摘链 → 释放内核栈和 PCB
+```
 
-本模块的实现经历了 [N] 次迭代，过程如下：
+| 函数 | 我的实现职责 |
+|---|---|
+| `alloc_proc` | 在原函数中补齐 `exit_code`、`wait_state`、`cptr/yptr/optr` 初始化，保留原有字段约定，不再定义第二个同名函数。 |
+| `kernel_thread` | 保留现有内核线程 trapframe 和入口，传给 `do_fork` 的标志补上 `CLONE_VM`。实际共享/复制 mm 的行为仍依赖模块三。 |
+| `init_main` | 创建 `user_main`，检查失败，循环调用 `do_wait(0, NULL)`；没有子进程时休眠等待领养子进程，不返回到 init 的退出路径。 |
+| `user_main` | 默认运行 `hello`，有 `TEST` 时使用 `TESTSTART/TESTSIZE`。`_size` 是链接器绝对符号，取符号值作为长度，不解引用。 |
+| `kernel_execve` | 调用 exec，核对硬件 satp、进程页表和用户现场，成功后调用 `forkrets(current->tf)`；失败返回错误给调用方。 |
+| `do_execve` | 区分内核嵌入 ELF 和旧用户地址空间输入，保存必要数据，按引用计数处理旧 mm，调用装载器并设置进程名。 |
+| `load_icode` | 检查 ELF、创建 VMA 和页映射、复制内容、清零 BSS、建立栈、填写 trapframe，最后安装新 mm。它自身不跳转到 U 态。 |
+| `do_wait` | 选择自己的子进程，等待或回收；先安全写退出码，再摘链和释放资源。无匹配子进程返回 `-E_BAD_PROC`，成功返回 0。 |
+
+#### 需求规格与关键实现选择
+
+**1. ELF 检查和段装入。** 先确认文件能容纳完整的 ELF64 头和程序头表，再逐个检查 `PT_LOAD`。检查包括 `filesz <= memsz`、文件偏移和长度不越界、虚拟地址范围合法、加法不溢出、对齐条件正确，以及入口确实位于可执行段内。文件长度检查尽量先做减法比较，不能让溢出的加法结果蒙混过关。本实验只支持静态 RISC-V ELF，不支持需要动态装载器的程序。
+
+实际用户链接脚本从 `0x800020` 开始布局。我没有要求段必须从页首开始，也没有假设程序头按地址排序。两个段的实际字节区间不能重叠，但允许相邻段共用边界页；该页只分配、清零一次，权限取两个段所需权限的并集。这样不会因为页对齐而拒绝工程正常生成的 ELF。写权限按 Sv39 的要求同时带读权限。
+
+新物理页先全部清零，再按段内偏移复制文件中的字节。BSS 就是程序需要占内存、但文件中没有对应初始数据的部分，这部分和页内空白保持为零。测试中核对了工程 15 个 ELF 的内容、BSS 和栈；这与把 15 个用户程序的业务用例全部运行通过是两回事。
+
+**2. 用户栈和返回现场。** 使用工程真实定义：用户地址上界和栈顶为 `0x80000000`，栈区域是 `[0x7ff00000, 0x80000000)`。最低一页不建立映射，作为栈保护页；其余 255 页全部分配并清零，不依赖当前尚未接通的缺页补栈机制。用户栈可读写、不可执行，sp 按 16 字节对齐。
+
+trapframe 的 `epc` 来自 ELF 入口，清除 `SPP/SIE`，设置 `SPIE`。成功后设置 mm 引用计数和进程物理页表地址，切换 satp、刷新 TLB，并执行 `fence.i` 同步新装入的指令。已有 `trapentry.S` 负责恢复寄存器、设置返回用户态所需的 sscratch，并执行 sret，我没有重写组员的汇编。
+
+**3. exec 输入快照。** 名称输入最多 256 字节，进程名保存前 15 字节；ELF 文件最多 4 MiB，这个限制指文件大小，不是把 BSS 或全部用户内存限制为 4 MiB。来自旧用户地址空间的名称和 ELF 必须先保存，否则旧 mm 一释放，原指针就不能继续用。
+
+`user_mem_check` 只检查 VMA。源码中 `idt_init` 虽然开启 SUM，也不能因此认为任意用户指针都可以直接 memcpy。我进一步检查实际页表的 `V/U/R`，通过物理页的内核映射逐页复制，测试时把 SUM 清零仍能读取跨页输入。ELF 快照按实际页数调用 `alloc_pages` 保存，没有依赖大块 kmalloc 的阶数计算。
+
+保存输入失败时返回错误，旧映像保持不变。输入保存好后，先切回启动页表，再清空当前 mm 引用并减少旧 mm 引用计数；最后一个引用才真正释放。新程序装载失败且旧映像已经销毁时，必须调用 `do_exit`，不能再返回旧用户 PC；还保留了 do_exit 意外返回时的 panic 保护。正式 do_exit 的正常退出语义仍由模块四完成，相关失败路径测试使用的是退出桩。
+
+**4. 分阶段清理。** 新 mm 在装载成功前只由装载器持有。失败时，局部 `icode_discard_mm` 解除已登记的用户映射，释放包括半途创建的页表链在内的用户页表、根页表、VMA 和 mm；不释放共享内核根映射。最后一个旧 exec 引用也复用这个局部回收函数。它没有修改公共 `exit_range`，不能把公共退出回收的缺陷算成已经解决。
+
+**5. wait、退出码和资源分工。** `pid==0` 等任意子进程，正数只等自己的指定子进程，负数、越界或无匹配目标返回 `-E_BAD_PROC`。发现活子进程时，在当前单核内核的关中断临界区内，把检查、设置 `PROC_SLEEPING/WT_CHILD` 和调度衔接起来。醒来重新检查子进程和 `PF_EXITING`，不能假设醒来就一定有僵尸。
+
+退出码可能跨两个页。我先检查整个 VMA 范围及所有实际 PTE 的 `V/U/R/W`，全部通过后再通过内核映射写入，避免第二页无效时只写了一半。失败返回 `-E_INVAL`，僵尸保持在原链表里，父进程可以换一个合法地址重试；内核的 `do_wait(0, NULL)` 不需要写回退出码。普通等待进程被 kill 时调用 `do_exit(-E_KILLED)`，idle/init 额外保护，不送进退出路径，模块四也必须拒绝 kill 它们。
+
+`do_exit` 应负责停止使用用户地址空间、记录退出码、把进程置为僵尸、转交子进程并唤醒父进程。此时进程还在自己的内核栈上运行，不能把这份栈提前释放。等它切换出去后，再由父进程的 `do_wait` 回收内核栈和 PCB。回收前要求僵尸的 mm 已清理、子进程已转交；`remove_links` 已经删全局链并减少进程数，我没有再减一次。
+
+#### 实际提示词与实现迭代过程
+
+这次按四个阶段推进，没有把所有任务合成一条“最终提示词”。原文按发送顺序保存在 [prompt.md 的模块二部分](prompt.md#module2-prompts) 和证据目录的原文文件中。
+
+| 阶段 | 这轮主要做什么 | 原提示词 |
+|---|---|---|
+| 1. 只读检查 | 核对远端提交、结构体、接口、Trap 返回机制及验证路线，不改代码。 | [检查原文](prompt.md#module2-stage1) |
+| 2. 装载实现 | 更新 alloc_proc/kernel_thread，实现 load_icode，先验证装载和失败清理。 | [装载原文](prompt.md#module2-stage2) |
+| 3. exec 与启动 | 接通 init_main、user_main、kernel_execve、do_execve，验证旧用户输入和真正进入 U 态。 | [exec 原文](prompt.md#module2-stage3) |
+| 4. 等待回收 | 实现 do_wait，用明确标注的 fork/exit 模型验证等待、唤醒和回收。 | [wait 原文](prompt.md#module2-stage4) |
+
+本模块使用 Codex 桌面端按我的提示词辅助读源码、实现代码和执行验证。报告中的结果以实际源码和保存日志为依据，不把 AI 的文字回答当作测试证据。应用版本和各轮具体模型型号目前没有完整可核对记录，先标为待核实，不按印象补版本号。
+
+#### 遇到的问题与处理
+
+| 真实记录 | 检查或调试过程及处理 | 证据 |
+|---|---|---|
+| 正式整核链接失败 | 装载轮还缺我尚未实现的 `do_execve/do_wait` 和组员的 `do_yield/do_kill`；exec 轮剩 `do_wait/do_yield/do_kill`；wait 轮剩 `do_yield/do_kill`。我先单独编译 proc.c，没有往正式工程里补写组员函数来消除链接错误。 | [装载轮链接日志](verification/module2/loader/whole-build.log)、[exec 轮](verification/module2/exec/whole-build.log)、[wait 轮](verification/module2/wait/whole-build.log) |
+| VMA 检查不能保证用户页可访问 | 这是读源码发现并用缺页、权限不足和 SUM=0 用例验证的问题，不是一次已经发生的正式内核崩溃。输入逐页查 PTE，输出先查完所有页再写，避免内核直接访问不可靠用户指针。 | [exec 输入测试](verification/module2/exec/case-3-run-01.log)、[wait 专项](verification/module2/wait/case-1-run-01.log) |
+| `exit_range` 父目录回收判断不完整 | 原代码只扫描局部范围，却据此决定是否释放整个父目录；另一个分支又可能留下空目录。装载轮用隔离测试复现了提前释放和空目录泄漏，测试截获危险释放以便安全收尾。本模块使用局部完整清理，公共函数保留，仍需组员修复。 | [装载专项日志](verification/module2/loader/specialist-run-02.log)、[复现测试代码](verification/module2/harness/loader-tests.inc) |
+| 收集日志时出现 FileNotFoundError | exec 的 case-1 最初手动执行，把日志放在验证根目录，收集脚本却按后续 case 的子目录查找。修正收集路径后成功归档；它没有导致程序运行失败，也没有改动正式代码。 | [原错误和修正记录](verification/module2/exec/evidence-collection-error-01.log) |
+
+重复定义、宏顺序、BSS、栈保护页和 exec 失效指针都是事先明确的实现要求，没有证据说明它们曾在本轮正式代码中造成崩溃，所以没有把它们编成“先出 bug 再修复”的经历。
+
+#### 测试与验证结果
+
+本节使用同一个远端基线，但三轮正式 proc.c 内容不同。下面的 L、E、W 分别对应独立目录 `lab5-module2-20261130-01`、`lab5-module2-exec-20261130-02`、`lab5-module2-wait-20261201-03`。L/E 轮在 11 月 30 日开始，W 轮在 12 月 1 日进行；目录名用于定位，不把它当作每条日志的精确完成时间。
+
+| 轮次与验证副本 | 实际项目 | 真实结果及适用范围 | 原始日志 |
+|---|---|---|---|
+| W，正式 source/code | 当前 proc.c 单文件编译 | `make obj/kern/process/proc.o` 成功，无新增警告；当前源码 SHA-256 与该快照一致。 | [单文件编译](verification/module2/wait/proc-build.log)、[源码哈希](verification/module2/current-source-sha256.txt) |
+| L，runtime/code | ELF 边界 | 30 个非法或边界拒绝用例通过；与以下故障注入数量分别统计。 | [装载专项](verification/module2/loader/specialist-run-02.log) |
+| L，runtime/code | 分配失败回收 | 逐一在 264 个页面分配位置、4 个堆分配位置注入失败，通过状态保持及页面、堆对象平衡检查。不是“268 个普通用户程序”。 | [装载专项](verification/module2/loader/specialist-run-02.log) |
+| L，runtime/code | 15 个工程 ELF | 核对文件内容、BSS、页权限和栈；不表示这些程序的 fork/exit 等整组业务全部通过。 | [装载专项](verification/module2/loader/specialist-run-02.log) |
+| L，runtime/code | 首次 U 态 ecall | 测试入口直接调用 forkrets，确认用户 ecall 和 SPP；当轮尚未实现正式 kernel_execve。 | [装载专项](verification/module2/loader/specialist-run-02.log) |
+| E，case-1/2 | 正式启动函数与程序选择 | 实际 init 创建用户线程，默认 hello、TEST 指定 pgdir 都经正式 kernel_execve 返回 U 态，确认 `cause=8, SPP=0`，停在首次 ecall 附近。 | [默认 hello](verification/module2/exec/case-1-run-01.log)、[TEST pgdir](verification/module2/exec/case-2-run-01.log) |
+| E，case-3/4/5 | 用户 exec 与旧映像输入 | SUM=0 跨页快照、最后/共享引用处理通过；普通 SYS_exec 经原模块一分发器装入新程序，并沿普通 Trap 返回路径执行新用户入口；非法指针能返回原程序。共享引用是模拟持有者，不是真实 fork。 | [输入专项](verification/module2/exec/case-3-run-01.log)、[替换运行](verification/module2/exec/case-4-run-01.log)、[非法指针](verification/module2/exec/case-5-run-01.log) |
+| E，case-6/7 | exec 破坏性失败 | 旧映像脱离后，截断 ELF 和装载 OOM 均调用退出桩，没有返回旧用户代码；未验证真实模块四退出回收。 | [截断 ELF](verification/module2/exec/case-6-run-01.log)、[装载 OOM](verification/module2/exec/case-7-run-01.log) |
+| W，case-1 | 等待专项 | 覆盖两种先后顺序、指定/任意/非自己子进程、重复/无子进程、坏写回地址、kill、多个子进程、孤儿转交、切换前唤醒和伪唤醒；14 次退出、14 次 PCB 回收、14 次栈回收，睡眠/唤醒各 11 次，最后进程数为 2。14 是进程回收数，不是用例数。 | [wait 专项](verification/module2/wait/case-1-run-01.log) |
+| W，case-2 | hello 启动到等待回收 | 实际 init_main、user_main 和模块一分发器运行，hello 在 U 态打印完成、调用 SYS_exit；随后回收 1 个子进程，栈和 PCB 各一次，init 继续休眠，最后进程数为 2。fork 挂链和 exit 仍是测试模型。 | [启动衔接](verification/module2/wait/case-2-run-01.log) |
+| W，正式 source/code | 整核链接 | 失败，缺 `do_yield/do_kill`；不能据此写成正式整核或评分通过。 | [最终正式构建](verification/module2/wait/whole-build.log) |
+
+三轮正式 proc.c 的哈希前缀依次为 `b761d79d…`、`1c85d81a…`、`41a33476…`。完整值、测试替代范围和原目录映射见 [验证证据 README](verification/module2/README.md)。没有把测试副本的源码哈希冒充正式工作区哈希。
+
+#### 仍需小组集成的接口
+
+模块三需要让 do_fork 用 set_links 维护 parent/cptr/yptr/optr，避免重复挂全局链、重复计数，并完成 copy_mm/dup_mmap/copy_range。模块四需要在置僵尸前释放用户 mm、保存退出码、转交所有子进程，在同样的临界区里唤醒等待父进程，并让 do_exit 不再返回；kill 需要设置 PF_EXITING、唤醒可中断等待、保护 idle/init。公共 exit_range 的问题也要协调修复。验证副本里的这些模型不回写正式工程。
+
+本轮没有发现必须回改已有装载或 exec 实现的问题。此前函数体保持不变，当前 do_wait 的断言会检查退出后 mm 已清理、子进程已转交，方便后续真实集成时发现接口不一致。正式整核通过后，还需要使用真实模块三、四重做完整 fork/exit/wait、孤儿进程、kill 和内存回收验证。
+
+#### 待补真实截图
+
+目前没有归档截图，也没有放图片链接。建议依次放在本节验证表之后：
+
+1. **装载专项日志回看**：显示 30 个边界用例、264/4 失败注入、15 个 ELF 和进入 U 态的结果。
+2. **普通用户 exec 日志回看**：显示原 SYS_exec 装入旧地址空间输入后，新用户程序沿 Trap 返回路径执行。
+3. **wait 专项与 hello 衔接日志回看**：显示回收计数、hello 的真实输出和 init 等待收尾。
+
+对应的准确 PowerShell 命令见 [README 的截图位置与回看命令](verification/module2/README.md#screenshots)。截图时请保留“历史隔离日志回看”的说明，不能把它标成当前正式整核的无桩运行截图。
 
 ---
-
-##### 第一次迭代
-
-如果设计的prompt生成代码后出现问题：
-
-**遇到的问题：**
-- 问题1：问题描述、错误信息和原因分析
-- 问题2：问题描述、错误信息和原因分析
-
-**问题解决策略：**
-- 针对问题1：[说明如何修改提示词]
-- 针对问题2：[说明如何修改提示词]
-
-如果没有问题：
-
-**最终结果：**
-
-经过 [N] 次迭代，该模块最终：
-- ✅ 编译通过
-- ✅ 所有相关测试通过
-- ✅ 功能符合预期
-
-**关键改进点总结（如有）：**
-1. [改进点1：例如，在 [RELY] 中补充了完整的系统调用号定义]
-2. [改进点2：例如，在 [SPECIFICATION] 中明确了异常处理的边界条件]
-3. [改进点3：例如，增加了对用户指针合法性检查的要求]
-
----
-
-##### 第二次迭代（如有）
-
-[按照和第一次迭代相同的格式]
-
----
-
-##### 第三次迭代（如有）
-
-[按照和第一次迭代相同的格式]
-
----
-
 
 
 ### 功能模块三：复制用户进程功能

@@ -1,0 +1,36 @@
+ELF 头：
+  Magic：   7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00 
+  类别:                              ELF64
+  数据:                              2 补码，小端序 (little endian)
+  Version:                           1 (current)
+  OS/ABI:                            UNIX - System V
+  ABI 版本:                          0
+  类型:                              EXEC (可执行文件)
+  系统架构:                          RISC-V
+  版本:                              0x1
+  入口点地址：               0x800020
+  程序头起点：          64 (bytes into file)
+  Start of section headers:          35256 (bytes into file)
+  标志：             0x5, RVC, double-float ABI
+  Size of this header:               64 (bytes)
+  Size of program headers:           56 (bytes)
+  Number of program headers:         3
+  Size of section headers:           64 (bytes)
+  Number of section headers:         16
+  Section header string table index: 15
+
+程序头：
+  Type           Offset             VirtAddr           PhysAddr
+                 FileSiz            MemSiz              Flags  Align
+  RISCV_ATTRIBUT 0x0000000000001870 0x0000000000000000 0x0000000000000000
+                 0x0000000000000074 0x0000000000000000  R      0x1
+  LOAD           0x0000000000001020 0x0000000000800020 0x0000000000800020
+                 0x0000000000000850 0x0000000000000850  R E    0x1000
+  GNU_STACK      0x0000000000000000 0x0000000000000000 0x0000000000000000
+                 0x0000000000000000 0x0000000000000000  RW     0x10
+
+ Section to Segment mapping:
+  段节...
+   00     .riscv.attributes 
+   01     .text .rodata 
+   02     

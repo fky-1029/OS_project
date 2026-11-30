@@ -1,0 +1,157 @@
+[
+  {
+    "archive": "loader/proc-build.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-20261130-01\\proc-build.log",
+    "sha256": "226958b32e6ca18c061d020bd7aac483b7fe9abe2d5ec2a415f8cf9481c50ec0"
+  },
+  {
+    "archive": "loader/whole-build.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-20261130-01\\whole-build.log",
+    "sha256": "1e35c8638468530d0994ea2dcad1c687a244c18e97c21d1a298325463c3d0af2"
+  },
+  {
+    "archive": "loader/specialist-run-02.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-20261130-01\\specialist-run-02.log",
+    "sha256": "c40794402937207b3b76d38e71b24651bb5c0939a441403ae8e1440f086ed3aa"
+  },
+  {
+    "archive": "loader/verification-metadata.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-20261130-01\\verification-metadata.log",
+    "sha256": "63ff4fcb7e97f004d1f1af43c02e7fba8f0da78b2132032f554d6ee4db75603b"
+  },
+  {
+    "archive": "loader/hello-elf.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-20261130-01\\hello-elf.log",
+    "sha256": "e2fdd98d458ce89e2e5c321f1e6c70a3bff864a0c9f96f4b68945df112763c2f"
+  },
+  {
+    "archive": "loader/testbss-elf.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-20261130-01\\testbss-elf.log",
+    "sha256": "21cd76d75053989aa74ad154c481a36829ee9458daf4d57a52c82cd7c341580f"
+  },
+  {
+    "archive": "exec/proc-build.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\proc-build.log",
+    "sha256": "226958b32e6ca18c061d020bd7aac483b7fe9abe2d5ec2a415f8cf9481c50ec0"
+  },
+  {
+    "archive": "exec/whole-build.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\whole-build.log",
+    "sha256": "cca20945291c4e81c82414fd9fa9a5a4640b079ae117879247316c32ae868045"
+  },
+  {
+    "archive": "exec/verification.json",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\verification.json",
+    "sha256": "fd41ebbb1e8e4dd7743d9b97d2ef6b693b83d2bc3c0a469a9275a6fd887294a1"
+  },
+  {
+    "archive": "exec/linker-symbols.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\linker-symbols.log",
+    "sha256": "cb4fefff2aa565c367522741700530eaa6b1ef90237d7efcc75b7a27ba1bdf6b"
+  },
+  {
+    "archive": "exec/case-1-run-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\case-1-run-01.log",
+    "sha256": "9eba50ff24eeae31895ac2ac0a961827b688e25d4e0b08b7f82c41314db68a4c"
+  },
+  {
+    "archive": "exec/case-2-run-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\case-2-run-01.log",
+    "sha256": "00a9093a00f2e898a9b3ec22556bc5d04f0810c4207fd43059ab8d2aeb9f5c9c"
+  },
+  {
+    "archive": "exec/case-3-run-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\case-3-run-01.log",
+    "sha256": "cd2aa261dec7a16caf1e6cf0523580caf2e33e2e943454072cecbfd6f0980265"
+  },
+  {
+    "archive": "exec/case-4-run-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\case-4-run-01.log",
+    "sha256": "070e86bcee65b998fc9e7b1d64c98384b5833acfd911b4a274dd269317e66588"
+  },
+  {
+    "archive": "exec/case-5-run-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\case-5-run-01.log",
+    "sha256": "9c44d975e73c50cac5bff005c1b28916aeb8e3cdea4274cc83f75161c14a7910"
+  },
+  {
+    "archive": "exec/case-6-run-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\case-6-run-01.log",
+    "sha256": "2120160d32e119e871f5742dd8e4bfd7ec39ab99d3bf6b9ce3f7f633a5e0e747"
+  },
+  {
+    "archive": "exec/case-7-run-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence\\case-7-run-01.log",
+    "sha256": "1fd01077e94cd5a0902083bb932950f0e4e1ddf3be66498297fd501e67587a8d"
+  },
+  {
+    "archive": "exec/evidence-collection-error-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\evidence-collection-error-01.log",
+    "sha256": "75a30364f02eb9340cf17ef4cb117f2b966622ecc5d4961144cf612e94a7b24b"
+  },
+  {
+    "archive": "wait/proc-build.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-wait-20261201-03\\evidence\\proc-build.log",
+    "sha256": "226958b32e6ca18c061d020bd7aac483b7fe9abe2d5ec2a415f8cf9481c50ec0"
+  },
+  {
+    "archive": "wait/whole-build.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-wait-20261201-03\\evidence\\whole-build.log",
+    "sha256": "7ad31547626e695556c6a96662607b879728a608d1180bd633c6bf5e0dbb807e"
+  },
+  {
+    "archive": "wait/verification.json",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-wait-20261201-03\\evidence\\verification.json",
+    "sha256": "ece22f2792bb20b759e2066bab43bf3776bb51b3298651bafe6f100473c52e66"
+  },
+  {
+    "archive": "wait/case-1-run-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-wait-20261201-03\\evidence\\case-1-run-01.log",
+    "sha256": "b39dbe3dfd46effe66e215cdaffb7c92193ee7118e861eade096252631630459"
+  },
+  {
+    "archive": "wait/case-2-run-01.log",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-wait-20261201-03\\evidence\\case-2-run-01.log",
+    "sha256": "17d42e4dfba4b78d5dc6998241d29c541bda436d5d7e6a254b7f983f7f1bc887"
+  },
+  {
+    "archive": "source-checks-wait.json",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-wait-20261201-03\\source-checks.json",
+    "sha256": "6746626af8b177a96a731d9c19d0534f2b499b6476867c914e878eede31eca4a"
+  },
+  {
+    "archive": "harness/loader-tests.inc",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-20261130-01\\module2-tests.inc",
+    "sha256": "5c7cd6dee6d8dae432c16dfec329007a4fa834383c84ba4740eec64e9e14af97"
+  },
+  {
+    "archive": "harness/loader-prepare.py",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-20261130-01\\prepare-test.py",
+    "sha256": "3b0514ad8638f976e317d56c6670d828515fc06de1df8b783ea0446ee9797d6f"
+  },
+  {
+    "archive": "harness/exec-tests.inc",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\exec-tests.inc",
+    "sha256": "8aa96f7796c84cd043416f185f9bf6652f6ee02d7d6bcb2864678133850c3e3b"
+  },
+  {
+    "archive": "harness/exec-prepare.py",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\prepare-tests.py",
+    "sha256": "be6009e951d653c489150c22b5d33231654c70023aa2dac63726d94ad4723df4"
+  },
+  {
+    "archive": "harness/exec-run.py",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-exec-20261130-02\\run-tests.py",
+    "sha256": "8130fa58070f7bd108a19c966c8858edf5c759260800c68881552c682b25164b"
+  },
+  {
+    "archive": "harness/wait-tests.inc",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-wait-20261201-03\\wait-tests.inc",
+    "sha256": "4c9600f26f37be956b1bd6661ecac0d3cf776ac7f0eaa778fb767a7593b5fe97"
+  },
+  {
+    "archive": "harness/wait-prepare.py",
+    "source": "D:\\lvxujing\\Download\\CodexHomework\\操作系统\\lab5\\verification-module2-wait-20261201-03\\prepare-tests.py",
+    "sha256": "ab19450bb1a66a2c0260d41f514326d27b3473a4bd4f914bf9569f4685014f98"
+  }
+]

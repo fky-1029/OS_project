@@ -1,0 +1,5 @@
+First evidence collection attempt failed (test execution had already passed):
+FileNotFoundError: [Errno 2] No such file or directory: '/home/lvxujing/os-lab/lab5-module2-exec-20261130-02/case-1/build.log'
+
+Cause: the manually invoked case-1 wrote build.log and run-01.log at the verification root via ../../ paths; the later Python runner wrote logs in case directories.
+Correction: collect-evidence.py now reads case-1 logs from the verification root and the other logs from their original case directories. No production code or runtime result changed.

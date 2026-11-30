@@ -131,9 +131,162 @@ sys_pgdir
 
 ````
 
+<a id="module2-prompts"></a>
+
 ## 功能模块二
 
+**负责人：** 2413671-吕旭婧
 
+下面按发送顺序保留四条实际用户提示词，不合并为一条“最终提示词”。前三条原消息中的排版反斜杠和转义字符也保留；独立文本与来源哈希见 [提示词索引](verification/module2/prompts/index.json)。
+
+<a id="module2-stage1"></a>
+
+### 第 1 阶段：只读检查
+
+[原文文件](verification/module2/prompts/01-inspection.txt)
+
+````text
+[PROMPT：任务与范围]\
+\
+我负责 uCore Lab5 模块二：创建、加载第一个用户进程。请先只读检查工程，明确待修改位置、依赖和验证路线。\
+\
+仓库：https\://github.com/fky-1029/OS_project.git\
+指导书：D:\lvxujing\Download\CodexHomework\操作系统\lab5\lab5.txt\
+\
+先核对远端 lab5 的实际提交。讨论窗口看到的是 cca2559；以本轮查询为准。建议一个独立的 Lab5 开发目录，不切换或覆盖 Lab1–Lab4 工作区。本轮不修改文件、不提交、不推送。\
+\
+[RELY：检查依据]\
+\
+模块二涉及 proc.c 中的 init_main、alloc_proc、kernel_thread、do_wait、user_main、kernel_execve、do_execve、load_icode。\
+\
+请结合实际 proc_struct、mm_struct、trapframe、ELF 定义、页操作、地址空间回收接口和用户程序构建规则检查。现有模块一及支持用户态的 Trap 代码由组员提供，保留其实现。\
+\
+[GUARANTEE：本轮交付]\
+\
+列出模块二各函数的现状、允许修改的位置、与其他模块的依赖、建议实现顺序和独立验证办法。明确哪些是已检查事实、哪些需要运行确认。\
+\
+[SPECIFICATION：检查重点]\
+\
+1\. 区分 Lab4 遗留实现、Lab5 新字段和空白标记。说明旧函数如何更新而不产生重复定义，以及宏、静态函数的声明顺序是否影响编译。\
+2\. 梳理 proc_init → init_main → user_main → kernel_execve → do_execve/load_icode 的启动链。核对当前 Trap 返回机制，说明装载完成后如何真正进入 U 态，不能只假设直接调用 do_execve 就会运行用户程序。\
+3\. 核对 ELF 文件与段边界、内存权限、BSS 清零、用户栈和 trapframe 要求，以及分配失败时的清理路径。说明依赖的接口是否已经实现。\
+4\. 检查 do_wait 与模块四 do_exit 的父子关系、睡眠唤醒和僵尸回收约定，列出需要协调的字段和状态。不要替其他成员实现它们。\
+5\. 检查用户程序如何编译、嵌入和选择，现有测试与评分实际覆盖什么。区分可单独验证的装载行为，以及依赖系统调用、fork、exit/wait 的整组用例。\
+6\. 检查已有 Ubuntu 工具链、QEMU 4.1.1 和启动入口是否可用。不安装软件，不改环境，不执行带批量删除的 clean 或 grade。\
+\
+不要把已有报告或设计文档视为代码和运行结果已经完成；按源码与实际证据说明。
+
+````
+
+<a id="module2-stage2"></a>
+
+### 第 2 阶段：装载实现
+
+[原文文件](verification/module2/prompts/02-loader.txt)
+
+````text
+[PROMPT]\
+根据上一轮检查结果，开始实现 Lab5 模块二的第一部分：更新 alloc_proc、kernel_thread，实现 load_icode。本轮先完成进程字段初始化和 ELF 装载，不一次性实现全部八个函数。\
+\
+[RELY]\
+以实际核实的远端 lab5 为基线，在“操作系统/lab5/OS_project-lab5-module2”建立独立开发目录和本地开发分支。记录基线提交；如果远端已有更新，先比较更新内容，保留组员实现。\
+\
+沿用当前工程的进程结构、Sv39 页表、内存管理接口和 Trap 返回机制。模块一已经实现的系统调用及 trapentry.S 不改。不得切换或修改 Lab1—Lab4 工作区。\
+\
+[GUARANTEE]\
+本轮只修改模块二所需的 proc.c 内容，包括必要的静态声明和局部辅助函数。更新原有函数，避免重复定义，模块二标记使用学号 2413671。\
+\
+保留已有测试和断言，不实现模块三、四，不修改公共内存管理函数。禁止批量删除，不运行 clean、grade，不提交或推送。\
+\
+区分“已实现”“已编译”和“已运行验证”。Ubuntu 不可用时如实记录，不安装其他环境或更换实验工具版本。\
+\
+[SPECIFICATION]\
+1\. 更新 alloc_proc，完整初始化 Lab5 新增字段，并与现有 proc_init、copy_mm 的约定保持一致。核对 kernel_thread 的 trapframe、入口和 CLONE_VM 语义，只做必要修改。\
+\
+2\. 实现 load_icode：\
+&#x20;  \- 检查 ELF 头、程序头表和 PT_LOAD 段的文件边界、地址范围及溢出。\
+&#x20;  \- 根据段权限建立 VMA 和用户页映射，处理非页对齐内容复制，清零新页及 BSS。\
+&#x20;  \- 检查入口是否有效，处理段之间及段与栈之间的冲突。检查规则应结合工程用户链接脚本，避免无依据地拒绝合法 ELF。\
+&#x20;  \- 按工程实际用户地址范围建立用户栈，明确保护页策略。当前没有缺页补栈机制，不能依赖尚未实现的按需分配。\
+&#x20;  \- 构造用户 trapframe，设置入口、16 字节对齐的 sp 和正确的 SPP、SPIE、SIE；成功时正确安装 mm、页表及引用计数，处理必要的地址与指令缓存同步。\
+&#x20;  \- 分阶段处理失败清理，明确每项资源由谁持有，不能误释放共享内核映射，也不能把部分装载状态留给 current。\
+\
+3\. 对上一轮指出的 exit_range 回收问题，进一步给出具体代码依据及其对本轮失败清理的影响。若确实需要修改公共函数，单独列出最小修复建议，不在本轮擅自修改，也不要用省略清理绕过问题。其他不依赖该修复的工作继续完成。\
+\
+4\. 本轮暂不实现 init_main、user_main、kernel_execve、do_execve 和 do_wait。说明本次 load_icode 对调用方的前置条件、成功状态与失败状态，供下一轮衔接。\
+\
+5\. Ubuntu 已恢复，本讨论窗口已实测 SSH 连接成功，指定路径的 QEMU 为 4.1.1。请连接 ubuntu-vm，确认编译器等工具版本，在独立的 Lab5 验证目录同步本轮源码并进行编译检查。\
+\
+如果其他未完成模块影响整核链接，先完成本轮源码的单独编译，记录具体依赖；不要补写其他成员代码来强行通过。能够开展的装载专项运行验证放在独立测试副本中，正式源码保持职责边界。\
+\
+完成后给出修改文件和函数、主要实现逻辑、实际检查结果、剩余依赖。保留真实错误和修正记录，报告与提示词归档暂放到后续阶段。
+
+````
+
+<a id="module2-stage3"></a>
+
+### 第 3 阶段：exec 与启动
+
+[原文文件](verification/module2/prompts/03-exec.txt)
+
+````text
+[PROMPT]\
+继续完成 Lab5 模块二的程序启动与 exec 部分。这一轮接通 init_main、user_main、kernel_execve、do_execve 与已经实现的 load_icode；do_wait 留到下一轮和组员的 fork、exit 一起验证。\
+\
+[RELY]\
+沿用当前独立开发分支 module2/2413671-elf-loader 和已验证的 load_icode，不重新建立工程。先核对当前工作区与远端 lab5 是否出现组员更新，保留他们的修改。\
+\
+已知 load_icode 要求 current->mm 为 NULL、使用启动页表，ELF 缓冲区在调用期间保持内核可读；成功后装好新映像和 trapframe，但不会自行跳到 U 态。当前 sys_exec 会把用户提供的 name、len、binary、size 传给 do_execve。kernel_execve 则使用内核中嵌入的用户 ELF。\
+\
+[GUARANTEE]\
+正式源码只改模块二负责的 proc.c。保留模块一、三、四及公共内存管理实现，不为通过链接在正式工程中补写其他成员函数。继续保留实际提示词、错误和验证记录；不运行 clean/grade，不提交或推送。\
+\
+[SPECIFICATION]\
+1\. 实现 do_execve，分别处理首次从内核线程启动程序，以及已有用户地址空间时替换程序。先弄清用户指针在当前 Sv39/SUM 设置下能否直接由内核读取；不能只凭 user_mem_check 通过就直接 memcpy。对名称和 ELF 长度设置合理边界，先安全保存旧地址空间中的必要输入，再切回启动页表并按引用计数释放旧 mm。调用 load_icode 后正确设置进程名。明确旧映像已经销毁而新映像装载失败时如何退出，避免返回到已失效的用户代码。\
+\
+2\. 实现 kernel_execve。调用 do_execve 成功后，使用工程现有的 forkrets(current->tf) 进入 Trap 返回路径；核对此时硬件 satp、current->pgdir、trapframe 和返回用户态的条件。失败路径应返回明确错误，交给调用方处理。普通用户 SYS_exec 应沿原有 syscall 返回路径使用新 trapframe。\
+\
+3\. 实现 user_main，按照 Makefile 的 TEST/TESTSTART/TESTSIZE 选择嵌入的用户程序，默认运行 hello。检查链接器生成的 \_start/\_size 符号用法，不能解引用 \_size。实现 init_main 创建 user_main、检查创建失败并准备等待回收；不要让 initproc 意外返回并调用尚未完成的退出路径。需要 do_wait 才能完成的部分，明确指出依赖。\
+\
+4\. 处理函数声明顺序和模块二标记，保证没有隐式声明、重复定义或误用定义在后面的宏。先单独编译正式 proc.c，再尝试整核构建，记录仍缺少哪些组员函数。\
+\
+5\. 在独立验证副本中做能够独立完成的启动测试：至少确认 init_main 实际创建 user_main，默认 hello 和 TEST 指定程序的选择有效，kernel_execve 经 forkrets/sret 进入 U 态，并在首次用户 ecall 观察到 cause=8、SPP=0。临时测试桩只能放在验证副本；不得据此声称正式工程全部通过。另测无效用户指针、截断 ELF、装载失败，以及用户 exec 输入来自旧地址空间的情形。\
+\
+完成后说明四个函数各做了什么、实际运行到哪一步、正式构建仍被哪些组员工作阻塞，并列出下一轮 do_wait 需要与模块三、四对齐的具体接口。
+
+````
+
+<a id="module2-stage4"></a>
+
+### 第 4 阶段：do_wait
+
+[原文文件](verification/module2/prompts/04-wait.txt)
+
+````text
+[PROMPT]
+继续完成 Lab5 模块二最后一个函数 do_wait，并验证它与现有启动流程的衔接。先检查远端 lab5 是否有组员的新提交，确认模块三、四当前状态，再在现有 module2/2413671-elf-loader 分支上工作。
+
+[RELY]
+当前 init_main 已调用 do_wait(0, NULL)。proc.h 中 WT_CHILD 是可中断等待状态；wakeup_proc 会将睡眠进程改为可运行并清除 wait_state。现有 set_links/remove_links、unhash_proc 和调度函数可供核对，但基线 do_fork 还没有维护完整父子链，do_exit 仍是占位实现。
+
+[GUARANTEE]
+正式工程只修改本人负责的 proc.c 模块二区域及确实必要的声明，不代写或覆盖模块三、四。保留此前已通过验证的装载和 exec 代码。临时桩与故障注入只放在独立验证副本。禁止批量删除，不运行 clean/grade，不提交或推送。
+
+[SPECIFICATION]
+1. 实现 do_wait：pid==0 等待任一子进程；正数只等待自己的指定子进程；无符合条件的子进程和非法 pid 按工程约定返回 -E_BAD_PROC。成功返回 0，若 code_store 非 NULL，则写入子进程 exit_code。
+
+2. 对仍存活的目标子进程，设置 PROC_SLEEPING 和 WT_CHILD 后调用 schedule，醒来重新检查。核对检查子进程、设置睡眠状态、子进程变僵尸并唤醒父进程之间的临界区，避免丢失唤醒。等待期间若本进程带 PF_EXITING，应按已有 -E_KILLED 和 do_exit 约定处理；说明 initproc 是否需要特殊处理。
+
+3. 对僵尸子进程，在确认退出码可安全写入后，再摘除哈希、父子兄弟链和全局链，更新进程计数，释放内核栈及 PCB。避免重复回收。请核对 remove_links 是否已同时承担全局链和计数处理，不能再重复减计数。
+
+4. code_store 可能是用户地址。检查 VMA 之外，还要检查实际 PTE 的有效位、用户位和写权限，并通过可靠方式写回；不能仅凭 user_mem_check 通过就直接解引用用户指针。检查失败时返回错误，保留僵尸子进程供以后重试。内核调用 do_wait(0, NULL) 也要正常工作。
+
+5. 在独立验证副本中测试：先退出后等待、先等待后退出、指定子进程、任意子进程、非自己子进程、重复等待、无子进程、无效或缺页的退出码地址、等待时被 kill、多个子进程及孤儿转交。至少检查返回值、退出码、父子链、哈希、全局链、进程计数和回收次数。测试桩须标明替代了哪些组员代码。
+
+6. 如果模块三、四已有更新，优先用实际实现做集成验证；若仍未完成，单独编译正式 proc.c，并用独立副本验证 do_wait。报告正式整核链接的真实结果，不把隔离测试写成全组通过。
+
+完成后给我：do_wait 的实际逻辑、测试结果、仍需组员落实的 fork/exit 接口、正式构建状态，以及有没有发现需要回改此前模块二代码的问题。提示词和日志继续保留，报告归档放到下一阶段。
+````
 
 ## 功能模块三
 

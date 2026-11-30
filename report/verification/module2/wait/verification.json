@@ -1,0 +1,54 @@
+{
+  "baseline": "cca2559f3a3231e1cccd75d34cd9b7f041a91d82",
+  "branch": "module2/2413671-elf-loader",
+  "production_sha256": {
+    "kern/process/proc.c": "41a33476b34d8e5f600e6c9999a8f050c9b8c5a5d0f7eddc97e83246bebd5f96",
+    "kern/process/proc.h": "ae2e5524199c682d9a16f8b673963497dcc153be979eb7fbb73da4bbf85fcc48",
+    "kern/syscall/syscall.c": "bc9f6a46e74cfd361bf38215e6f7f0493d331e024b2bbe6e00baa75fff0e3593",
+    "kern/trap/trapentry.S": "ece7b1f2446ea217663a321be1aa31737f728d10b516d935ac9287df03e7cef4",
+    "kern/mm/pmm.c": "02b69e743800d432d14044f26561c4a5845f6fca79bbddc30873c2946f19cb7b",
+    "kern/schedule/sched.c": "3a4165d6395fde615d96531e16d730765907f692e776f4b25c3d0ea052edff6b"
+  },
+  "formal_whole_build_missing": [
+    "do_yield",
+    "do_kill"
+  ],
+  "real_member_status": "do_fork lacks child registration; copy_mm is Lab4 placeholder; do_exit panics",
+  "test_only_models": [
+    "do_fork registration replaced by set_links; no user-mm fork implementation",
+    "do_exit replaced by wait_test_exit lifecycle/adoption model",
+    "temporary do_yield/do_kill",
+    "schedule observer plus targeted pre-switch exit and spurious wake injection",
+    "case-1 init thread redirected to specialist test runner; case-2 uses real init_main"
+  ],
+  "actual_functions_used": [
+    "do_wait",
+    "wait_store_exit_code",
+    "init_main (case-2)",
+    "user_main (case-2)",
+    "kernel_execve (case-2)",
+    "load_icode (case-2)",
+    "schedule",
+    "wakeup_proc",
+    "trapentry",
+    "module-one syscall dispatch"
+  ],
+  "cases": {
+    "1": [
+      "[wait-test] exit-before-wait/no-child/invalid-pid/repeated-wait PASS",
+      "[wait-test] wait-before-exit/wakeup-state PASS",
+      "[wait-test] wake-before-switch and spurious-wakeup retry PASS",
+      "[wait-test] specified/any/multiple-child selection PASS",
+      "[wait-test] invalid/missing/readonly/non-U PTE and cross-page atomic output with SUM=0 PASS",
+      "[wait-test] foreign-child rejection; live/zombie orphan adoption PASS",
+      "[wait-test] kill during interruptible wait; protected init rejection PASS",
+      "[wait-test] wait specialist cases (modeled fork/exit/kill) PASS: exits=14 reaps=14 stacks=14 sleeps=11 wakes=11 nr_process=2"
+    ],
+    "2": [
+      "[wait-test] real init_main created user_main and slept in real do_wait PASS",
+      "[wait-test] hello entered U mode cause=8 SPP=0 PASS",
+      "[wait-test] real init_main/hello/sys_exit/wait/reap (stub exit) PASS: exits=1 reaps=1 stacks=1 sleeps=2 wakes=1 nr_process=2"
+    ]
+  },
+  "scope": "isolated wait checks and startup with modeled fork/exit; not full team integration"
+}
