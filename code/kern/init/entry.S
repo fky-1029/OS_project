@@ -55,10 +55,12 @@ bootstacktop:
     .global boot_page_table_sv39
 # 分配 4KiB 内存给预设的三级页表
 boot_page_table_sv39:
-    # 0xffffffff_c0000000 map to 0x80000000 (1G)
-    # 前 511 个页表项均设置为 0 ，因此 V=0 ，意味着是空的(unmapped)
-    .zero 8 * 511
-    # 设置最后一个页表项，PPN=0x80000，标志位 VRWXAD 均为 1
+    # 低地址恒等映射：虚拟 0x80000000 -> 物理 0x80000000（1G 超级页），
+    # 保证切换 satp 后、跳转到内核高半区虚拟地址前，物理地址上的代码仍可被取指。
+    .zero 8 * 2
+    .quad (0x80000 << 10) | 0xcf # VRWXAD: 0x80000000 -> 0x80000000 (恒等映射)
+    .zero 8 * 508
+    # 高半区映射：虚拟 0xffffffff_c0000000 -> 物理 0x80000000（内核链接地址，1G）
     .quad (0x80000 << 10) | 0xcf # VRWXAD
     .global boot_hartid
 boot_hartid:
