@@ -390,7 +390,51 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 }
 
 
-//lab5 function3 YOUR CODE 
+// copy_range - 把 [start, end) 区间里 from 页表的有效页面复制到 to 页表
+//   share=1 : 直接共享物理页（只建映射，引用计数 +1）
+//   share=0 : 分配新页、memcpy 内容、再建映射（普通 fork 的写时拷贝前身）
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
+{
+    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
+    assert(USER_ACCESS(start, end));
+
+    do
+    {
+        pte_t *ptep = get_pte(from, start, 0), *nptep;
+        if (ptep == NULL)
+        {
+            start = ROUNDDOWN(start + PTSIZE, PTSIZE);
+            continue;
+        }
+        if (*ptep & PTE_V)
+        {
+            if ((nptep = get_pte(to, start, 1)) == NULL)
+            {
+                return -E_NO_MEM;
+            }
+            uint32_t perm = (*ptep & PTE_USER);
+            struct Page *page = pte2page(*ptep);
+            assert(page != NULL);
+            int ret = 0;
+            if (share)
+            {
+                page_insert(to, page, start, perm);
+                assert(page_ref(page) != 0);
+            }
+            else
+            {
+                struct Page *npage = alloc_page();
+                assert(npage != NULL);
+                memcpy(page2kva(npage), page2kva(page), PGSIZE);
+                ret = page_insert(to, npage, start, perm);
+                assert(ret == 0);
+            }
+            (void)ret;
+        }
+        start += PGSIZE;
+    } while (start != 0 && start < end);
+    return 0;
+}
 
 
 //lab4 请补充你在lab4中的代码
