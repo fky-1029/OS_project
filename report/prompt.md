@@ -290,11 +290,78 @@ sys_pgdir
 
 ## 功能模块三
 
+**负责人：** 2413396-范珂祎
 
+### prompt：复制用户进程（do_fork / copy_mm / dup_mmap / copy_range）
+
+````markdown
+[PROMPT]
+**任务**：修改 kern/process/proc.c、kern/mm/vmm.c、kern/mm/pmm.c，实现"复制用户进程"功能模块。需要实现或补全以下函数：
+
+int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf);
+static int copy_mm(uint32_t clone_flags, struct proc_struct *proc);
+int dup_mmap(struct mm_struct *to, struct mm_struct *from);
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share);
+
+分工：do_fork 组织全局流程（建 PCB、内核栈、地址空间、上下文、PID、登记、唤醒）；copy_mm 决定共享或复制；dup_mmap 复制 vma；copy_range 复制物理页。子进程应继承父进程的程序和数据，又能独立运行、调度、退出。
+
+**操作要求**：修改实际文件，只在标记处补全；保留既有逻辑；完整实现函数主体与必要错误回滚；不修改 struct context 等共享结构。
+
+**输出要求**：以工程真实代码为准（helper、宏、字段名），不凭记忆臆造；能通过编译，满足 fork 语义（父进程得子进程 PID，子进程返回 0）。
+
+[RELY]
+- 结构体：struct proc_struct（含 parent、mm、pgdir、cptr/yptr/optr、wait_state、exit_code）、struct mm_struct、struct vma_struct、struct trapframe、struct Page。
+- 已有 helper：alloc_proc、setup_kstack、put_kstack、copy_thread、get_pid、set_links、remove_links、unhash_proc、hash_proc、wakeup_proc、setup_pgdir、put_pgdir、mm_create、mm_destroy、mm_count_inc/dec、lock_mm/unlock_mm、exit_mmap、mm_map、vma_create、insert_vma_struct、find_vma、get_pte、pte2page、page_insert、alloc_page、page2kva、memcpy、PADDR。
+- 常量：CLONE_VM、PTE_USER、PGSIZE、PTSIZE、USER_ACCESS、E_NO_MEM、E_NO_FREE_PROC、MAX_PROCESS、boot_pgdir_pa。
+
+[GUARANTEE]
+- do_fork：先判 nr_process，再 alloc_proc、setup_kstack、copy_mm、copy_thread，临界区内 get_pid + hash_proc + set_links，最后 wakeup_proc；失败沿 label 回滚；父子关系正确接入进程树。
+- copy_mm：oldmm==NULL 时 proc->mm=NULL、proc->pgdir=boot_pgdir_pa；CLONE_VM 时共享并 mm_count_inc；否则 mm_create + setup_pgdir + dup_mmap；成功时 proc->pgdir=PADDR(mm->pgdir)（物理地址供 satp）。
+- dup_mmap：遍历 from 的 vma，为每个建相同区间/权限的副本并 copy_range；失败返回 -E_NO_MEM。
+- copy_range：share 时 page_insert 共享；否则 alloc_page + memcpy + page_insert；权限取 *ptep & PTE_USER；边界与断言正确。
+
+[SPECIFICATION]
+- do_fork 返回子进程 PID 或负错误码；子进程首次运行经 forkret->forkrets->__trapret。
+- copy_mm 区分内核线程、共享线程、普通 fork 三条路径，不混用。
+- dup_mmap 保持 vma 区间有序、权限一致，不产生非法/重叠区间。
+- copy_range 源页内容完整、目标映射有效、权限语义一致，引用计数正确，父子后续运行不互相破坏地址空间。
+````
 
 ## 功能模块四
 
+**负责人：** 2413396-范珂祎
 
+### prompt：其余系统调用（do_exit / do_yield / do_kill）
+
+````markdown
+[PROMPT]
+**任务**：修改 kern/process/proc.c，实现"其余系统调用"功能模块（退出、让出、终止）。需要实现或补全以下函数：
+
+int do_exit(int error_code);
+int do_yield(void);
+int do_kill(int pid);
+
+分工：do_exit 负责回收资源、置僵尸态、唤醒父进程、过继子进程；do_yield 让出 CPU；do_kill 触发目标进程退出。三者保证进程生命周期闭环。
+
+**操作要求**：修改实际文件，只在标记处补全；保留既有逻辑；不删除 do_wait 等模块二逻辑。
+
+**输出要求**：以工程真实代码为准（helper、宏、字段名）；能通过编译，与 do_wait 的僵尸态/wait_state 契约一致。
+
+[RELY]
+- 结构体/全局：current、idleproc、initproc、struct proc_struct（mm、state、exit_code、wait_state、cptr/yptr/optr、flags、parent）。
+- 已有 helper：exit_mmap、put_pgdir、mm_destroy、mm_count_dec、wakeup_proc、find_proc、schedule、flush_tlb、write_csr、PADDR。
+- 常量：PROC_ZOMBIE、PF_EXITING、WT_CHILD、WT_INTERRUPTED、SATP_MODE_SV39、RISCV_PGSHIFT、boot_pgdir_pa、E_INVAL、E_KILLED。
+
+[GUARANTEE]
+- do_exit：idleproc/initproc 禁止退出；先切内核页表再回收 mm；置 PROC_ZOMBIE + exit_code；唤醒等待父进程；子进程过继 initproc；最后 schedule() 不再返回。
+- do_yield：置 current->need_resched=1 返回 0。
+- do_kill：find_proc 命中且非 idleproc，未退出则打 PF_EXITING 并唤醒中断等待者，返回 0/-E_KILLED/-E_INVAL。
+
+[SPECIFICATION]
+- do_exit 与 do_wait 的僵尸态/wait_state 契约一致，不产生孤儿僵尸或永久睡眠的父进程。
+- 过继子进程时若子进程已 ZOMBIE，需唤醒 initproc。
+- do_kill 不直接回收目标进程，只引导其进入退出路径。
+````
 
 ## challenge 1
 
