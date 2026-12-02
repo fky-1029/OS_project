@@ -43,8 +43,8 @@ void syscall(void)
         return;
     }
 
-    uint64_t num = tf->gpr.a0;
-    uint64_t args[5] = {
+    uint64_t num = tf->gpr.a0;  // 系统调用号
+    uint64_t args[5] = {    // 系统调用参数
         tf->gpr.a1,
         tf->gpr.a2,
         tf->gpr.a3,
@@ -78,9 +78,8 @@ static int sys_fork(uint64_t arg[])
 static int sys_wait(uint64_t arg[])
 {
     int pid = (int)arg[0];
-    int *store = (int *)arg[1];
-    if (store != NULL &&
-        !user_mem_check(current->mm, (uintptr_t)store, sizeof(int), 1))
+    int *store = (int *)arg[1];  // 用户态传入的存放子进程退出码的地址
+    if (store != NULL && !user_mem_check(current->mm, (uintptr_t)store, sizeof(int), 1))
     {
         return -E_INVAL;
     }
@@ -99,12 +98,13 @@ static int sys_exec(uint64_t arg[])
     {
         return -E_INVAL;
     }
-    if (!user_mem_check(current->mm, (uintptr_t)name, len, 0) ||
+    // 检查用户传入的 name 和 binary 地址是否可读
+    if (!user_mem_check(current->mm, (uintptr_t)name, len, 0) ||    
         !user_mem_check(current->mm, (uintptr_t)binary, size, 0))
     {
         return -E_INVAL;
     }
-    return do_execve(name, len, binary, size);
+    return do_execve(name, len, binary, size);  
 }
 
 // sys_yield - 主动让出 CPU，由 do_yield 设置重新调度标记

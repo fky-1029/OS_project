@@ -83,7 +83,6 @@ void kernel_thread_entry(void);
 void forkrets(struct trapframe *tf);
 void switch_to(struct context *from, struct context *to);
 
-//lab4 请补充你在lab4中的代码
 static int setup_kstack(struct proc_struct *proc);
 static void put_kstack(struct proc_struct *proc);
 static int get_pid(void);
@@ -111,7 +110,7 @@ init_main(void *arg)
 
     while(1)
     {
-        int ret = do_wait(0, NULL);
+        int ret = do_wait(0, NULL);   // 等待子进程退出
         if (ret == 0)
         {
             // do_wait 返回 0 说明确实回收了一个子进程；
@@ -129,12 +128,13 @@ init_main(void *arg)
             panic("init_main: wait failed: %d.\n", ret);
         }
 
+        // 如果 do_wait 返回 -E_BAD_PROC，说明当前没有子进程需要等待，init 进程可以进入休眠状态
         bool intr_flag;
         local_intr_save(intr_flag);
         if (current->cptr == NULL)
         {
             current->state = PROC_SLEEPING;
-            current->wait_state = WT_CHILD;
+            current->wait_state = WT_CHILD; // 设置等待状态为等待子进程
             schedule();
         }
         local_intr_restore(intr_flag);
@@ -143,8 +143,7 @@ init_main(void *arg)
 
 // alloc_proc - 分配 PCB 并置为安全空白状态，不分配内核栈或 PID，也不挂接链表
 //lab5 function2 2413671 update alloc_proc
-static struct proc_struct *
-alloc_proc(void)
+static struct proc_struct * alloc_proc(void)
 {
     struct proc_struct *proc = kmalloc(sizeof(struct proc_struct));
     if (proc != NULL)
@@ -196,8 +195,7 @@ copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf)
 //   oldmm == NULL      : 内核线程，无用户地址空间，直接沿用内核页表 boot_pgdir_pa
 //   clone_flags 含 CLONE_VM : 线程共享父进程 mm，引用计数 +1
 //   普通 fork           : mm_create + setup_pgdir + dup_mmap 复制整个用户地址空间
-static int
-copy_mm(uint32_t clone_flags, struct proc_struct *proc)
+static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
     struct mm_struct *mm, *oldmm = current->mm;
     if (oldmm == NULL)
@@ -407,16 +405,18 @@ get_proc_name(struct proc_struct *proc)
 }
 
 // set_links - set the relation links of process
+// 设置 proc 的父子/兄弟关系，并把 proc 挂到全局进程链表中
 static void
 set_links(struct proc_struct *proc)
 {
     list_add(&proc_list, &(proc->list_link));
-    proc->yptr = NULL;
+    proc->yptr = NULL;      // 当前进程没有更年轻的兄弟进程
+    // 如果当前进程的父进程有更年轻的子进程，则把当前进程挂到父进程的最年轻子进程的后面
     if ((proc->optr = proc->parent->cptr) != NULL)
-    {
+    {   
         proc->optr->yptr = proc;
     }
-    proc->parent->cptr = proc;
+    proc->parent->cptr = proc;  // 当前进程成为父进程的最年轻的子进程
     nr_process++;
 }
 
@@ -425,10 +425,12 @@ static void
 remove_links(struct proc_struct *proc)
 {
     list_del(&(proc->list_link));
+    // 把自己的年轻兄弟进程挂到自己的老兄弟进程后面
     if (proc->optr != NULL)
     {
         proc->optr->yptr = proc->yptr;
     }
+    // 让年轻兄弟的老兄弟指向自己的老兄弟，没有更年期兄弟就让父进程的最年轻子进程指向自己的老兄弟
     if (proc->yptr != NULL)
     {
         proc->yptr->optr = proc->optr;
@@ -482,10 +484,6 @@ get_pid(void)
     }
     return last_pid;
 }
-
-
-
-
 
 
 // forkret -- the first kernel entry point of a new thread/process
@@ -870,8 +868,7 @@ exec_copy_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
     return 1;
 }
 
-int
-do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
+int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
 {
     if (current == NULL || current->tf == NULL || name == NULL || len == 0 ||
         binary == NULL || size == 0)
@@ -953,11 +950,8 @@ bad_input:
 }
 
 //lab5 function2 2413671 do_wait
-// Called with interrupts disabled on this single-hart kernel. Validate EVERY
-// output page before writing any bytes, including an unaligned cross-page int.
-// Neither the VMA check alone nor SUM permits trusting an arbitrary user VA.
-static bool
-wait_store_exit_code(struct mm_struct *mm, int *store, int code)
+// 存储子进程退出码到用户空间，返回 1 表示成功，0 表示失败
+static bool wait_store_exit_code(struct mm_struct *mm, int *store, int code)
 {
     uintptr_t addr = (uintptr_t)store;
     if (sizeof(code) > ~(uintptr_t)0 - addr ||
@@ -993,15 +987,15 @@ wait_store_exit_code(struct mm_struct *mm, int *store, int code)
     return 1;
 }
 
-int
-do_wait(int pid, int *code_store)
+// do_wait - 等待子进程退出：查找僵尸子进程、回收资源、返回退出码
+int do_wait(int pid, int *code_store)
 {
     if (current == NULL || pid < 0 || pid >= MAX_PID) return -E_BAD_PROC;
     for (;;)
     {
         bool intr_flag;
         local_intr_save(intr_flag);
-        if (current->flags & PF_EXITING)
+        if (current->flags & PF_EXITING)   // 如果当前进程已经被杀死，直接返回 -E_KILLED
         {
             bool protected = current == idleproc || current == initproc;
             local_intr_restore(intr_flag);
@@ -1014,16 +1008,16 @@ do_wait(int pid, int *code_store)
         struct proc_struct *child = NULL;
         bool has_child = 0;
         if (pid != 0)
-        {
+        {   // 如果指定了 pid，则只查找该 pid 对应的子进程
             struct proc_struct *proc = find_proc(pid);
             if (proc != NULL && proc->parent == current)
             {
                 has_child = 1;
-                if (proc->state == PROC_ZOMBIE) child = proc;
+                if (proc->state == PROC_ZOMBIE) child = proc;  
             }
         }
         else
-        {
+        {   // 如果 pid 为 0，则查找所有子进程
             for (struct proc_struct *proc = current->cptr; proc != NULL; proc = proc->optr)
             {
                 has_child = 1;
@@ -1034,19 +1028,19 @@ do_wait(int pid, int *code_store)
                 }
             }
         }
-        if (child != NULL)
+        if (child != NULL)  // 如果找到了僵尸子进程，则回收它的资源并返回
         {
-            // do_exit owns mm teardown and adoption of all remaining children.
+            // 回收子进程的资源，包括释放内核栈、释放进程结构体等
             assert(child != idleproc && child != initproc);
             assert(child->mm == NULL && child->cptr == NULL);
-            if (code_store != NULL &&
-                !wait_store_exit_code(current->mm, code_store, child->exit_code))
+            // 如果指定了退出码存储地址，则将子进程的退出码存储到该地址
+            if (code_store != NULL && !wait_store_exit_code(current->mm, code_store, child->exit_code))
             {
                 local_intr_restore(intr_flag);
-                return -E_INVAL; // Keep the zombie linked and retryable.
+                return -E_INVAL; 
             }
-            unhash_proc(child);
-            remove_links(child); // Already removes global link and decrements nr_process.
+            unhash_proc(child);   // 从哈希表中移除子进程
+            remove_links(child);  // 从父进程的子进程链表中移除子进程
             local_intr_restore(intr_flag);
             put_kstack(child);
             kfree(child);
@@ -1057,14 +1051,11 @@ do_wait(int pid, int *code_store)
             local_intr_restore(intr_flag);
             return -E_BAD_PROC;
         }
-        // Exit publishes ZOMBIE and wakes WT_CHILD parents under the same
-        // interrupt exclusion. No exit/wakeup can occur between scan and sleep.
+        // 如果没有找到僵尸子进程，则将当前进程置为睡眠状态，等待子进程退出
         current->state = PROC_SLEEPING;
         current->wait_state = WT_CHILD;
         schedule();
         local_intr_restore(intr_flag);
-        // wakeup_proc makes us RUNNABLE and clears wait_state; recheck both
-        // PF_EXITING and child state, including after a spurious wakeup.
     }
 }
 
@@ -1152,10 +1143,10 @@ int do_kill(int pid)
     struct proc_struct *proc;
     if ((proc = find_proc(pid)) != NULL && proc != idleproc)
     {
-        if (!(proc->flags & PF_EXITING))
+        if (!(proc->flags & PF_EXITING))  // 如果进程已经在退出状态，则不需要再次设置退出标志
         {
             proc->flags |= PF_EXITING;
-            if (proc->wait_state & WT_INTERRUPTED)
+            if (proc->wait_state & WT_INTERRUPTED)   // 如果进程正在等待中断返回，则唤醒它
             {
                 wakeup_proc(proc);
             }

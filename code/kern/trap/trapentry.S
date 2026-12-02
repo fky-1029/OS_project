@@ -12,6 +12,7 @@
     csrrw sp, sscratch, sp
     bnez sp, _save_context
 
+# sp=0说明为内核态进入，恢复栈指针
 _restore_kernel_sp:
     csrr sp, sscratch
 _save_context:
@@ -69,12 +70,15 @@ _save_context:
     LOCAL _save_kernel_sp
     LOCAL _restore_context
 
+    # 取出保存的 sstatus 和 sepc 放到 s1、s2
     LOAD s1, 32*REGBYTES(sp)
     LOAD s2, 33*REGBYTES(sp)
 
+    # SPP=0 返回用户态，1返回内核态
     andi s0, s1, SSTATUS_SPP
     bnez s0, _restore_context
 
+# 用户态需保存内核栈指针（栈顶）写入sscratch
 _save_kernel_sp:
     addi s0, sp, 36 * REGBYTES
     csrw sscratch, s0
