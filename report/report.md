@@ -553,7 +553,7 @@ ucore 中，用户程序是通过 KERNEL_EXECVE / KERNEL_EXECVE2 这类宏在编
 
 本任务需要用双重gdb的方式调试系统调用的完整流程，观察从用户态触发系统调用到返回用户态的完整过程，包括特权级切换、参数传递、内核处理等关键环节。
 
-系统调用流程如下：用户程序调用用户库封装函数时，把系统调用号放入 a0、参数放入 a1～a5，并执行 ecall 触发从 U 态到 S 态的异常；硬件进入 trap 入口后保存现场并形成 trapframe，exception_handler 识别出 CAUSE_USER_ECALL 后将 epc 前移并调用 syscall，syscall 从 current->tf 中取出系统调用号和参数、按编号分发到对应 sys_* 函数，必要时用 user_mem_check 检查用户指针，再调用 do_exit、do_fork、do_wait、do_execve、do_yield、do_kill 等内核入口完成实际处理，并把返回值写回 a0；最后沿 trap 返回路径由 RESTORE_ALL 恢复通用寄存器及 sstatus、sepc 等 CSR，执行 sret 根据 sstatus 中的特权级信息返回 U 态，用户程序从 ecall 的下一条指令继续执行并取得系统调用返回值。
+系统调用流程如下：用户程序调用用户库封装函数时，把系统调用号放入 a0、参数放入 a1-a5，并执行 ecall 触发从 U 态到 S 态的异常；硬件进入 trap 入口后保存现场并形成 trapframe，exception_handler 识别出 CAUSE_USER_ECALL 后将 epc 前移并调用 syscall，syscall 从 current->tf 中取出系统调用号和参数、按编号分发到对应 sys_* 函数，再调用 do_exit、do_fork、do_wait 等内核入口完成实际处理，并把返回值写回 a0；最后沿 trap 返回路径由 RESTORE_ALL 恢复通用寄存器及 sstatus、sepc 等 CSR，执行 sret 根据 sstatus 中的特权级信息返回 U 态，用户程序从 ecall 的下一条指令继续执行并取得系统调用返回值。
 
 由于所有的系统调用接口都是对syscall函数的封装，而syscall会使用内联汇编调用ecall，从而触发中断，因此可以在调试内核时在ecall指令上打断点，让ucore运行到这个ecall指令之前停住，然后在qemu内部断点调试，跟踪qemu的ecall处理逻辑；ecall处理完之后移除掉原本的断点，让ucore停在返回用户态之前的sret指令处，找到qemu处理sret指令的代码并设置断点跟踪执行，观察控制流到用户态的返回过程。
 
@@ -586,15 +586,10 @@ endif
 
 （1）在终端1执行make debug，启动调试版QEMU并停在初始状态。
 
-（2）在终端2执行`pgrep -f qemu-system-riscv64`，获取QEMU进程的PID；然后执行`sudo gdb`启动本机的gdb，执行`attach <PID>`附加到QEMU进程；由于QEMU 写串口或 gdbstub 套接字失败时会触发 SIGPIPE，此时 gdb 默认会停下并打印，把单步调试打断，所以要执行`handle SIGPIPE nostop noprint`指令让调试器忽略这个信号、让 QEMU 继续运行。此时可以在 QEMU 侧设置与 ecall 相关的断点：
+（2）在终端2执行`pgrep -f qemu-system-riscv64`，获取QEMU进程的PID；然后执行`sudo gdb`启动本机的gdb。在本机gdb执行`attach <PID>`附加到QEMU进程；由于QEMU 写串口或 gdbstub 套接字失败时会触发 SIGPIPE，此时 gdb 默认会停下并打印，把单步调试打断，所以要执行`handle SIGPIPE nostop noprint`指令让调试器忽略这个信号、让 QEMU 继续运行。然后执行c。
 
-```gdb
-break riscv_raise_exception
-break riscv_cpu_do_interrupt
-continue
-```
-
-（3）终端3在项目目录下执行`make gdb`。由于目前的makefile中用于调试的make debug和make gdb只加载了内核本身的调试信息，而不包括用户程序的调试信息，因此需要手动加载用户程序的符号。以 exit.c 为例，使用以下指令加载用户程序符号表：
+（3）终端3在项目目录下执行`make gdb`。为避免遇到Ignoring packet error，可以使用命令：`set remotetimeout unlimited`。
+由于目前的makefile中用于调试的make debug和make gdb只加载了内核本身的调试信息，而不包括用户程序的调试信息，因此需要手动加载用户程序的符号。以 exit.c 为例，使用以下指令加载用户程序符号表（注意要在user_main里把KERNEL_EXECVE改为exit）：
 
 ```gdb
 add-symbol-file obj/__user_exit.out
@@ -603,57 +598,65 @@ add-symbol-file obj/__user_exit.out
 加载成功后，直接在用户库函数的syscall处打断点：
 
 ```gdb
-break user/libs/syscall.c:9
+break user/libs/syscall.c:18
 ```
-
-<!-- 此处有截图 -->
 
 3. 调试 ecall
 
-（1）在终端3让ucore继续执行，直到停在用户态的syscall函数。由于 ecall 在 C 函数的内联汇编里，需要用单步调试`si`执行汇编指令，直到ecall之前。可以用`x/7i $pc`观察后续几条汇编指令找到ecall，看到以下指令：
+（1）在终端3让ucore继续执行，直到停在用户态的syscall函数。由于 ecall 在 C 函数的内联汇编里，需要用单步调试`si`执行汇编指令，直到ecall的前一条指令。可以用`x/7i $pc`观察后续几条汇编指令找到ecall，直到看到以下指令：
+![ecall](./images/gdb1.png)
 
-```asm
-0x800104 <syscall+44>:  ecall
-0x800108 <syscall+48>:  sd  a0,28(sp)
-0x80010c <syscall+52>:  lw  a0,28(sp)
-0x80010e <syscall+54>:  addi sp,sp,144
-0x800110 <syscall+56>:  ret
-```
-
-此时可以用以下指令观察记录参数。以 exit 程序为例，第一次 ecall 应该由 cprintf 触发，系统调用号是 SYS_putc，因此 a0 = 30，a1 是待输出字符。
+此时可以用以下指令观察记录参数。
 
 ```gdb
-p/x $pc
+i r pc
 p/x $a0
 p/x $a1
-p/x $a2
 ```
+![args](./images/gdb2.png)
+如图，可以看到 ecall 由 cprintf 触发， a0 = 30 表示系统调用号是 SYS_putc，a1 是待输出字符'I'。
 
-<!-- 此处有截图 -->
-
-（2）由于之前已经在终端2为qemu打下了断点，因此现在继续跟踪ucore执行ecall指令即可。在终端3执行 `si` 让ucore执行ecall，终端2中qemu的gdb会停在异常处理路径上，可用以下指令查看当前状态：
+（2）此时在终端2的 QEMU 侧 gdb 设置与 ecall 相关的断点（通过`ctrl+c`先打断执行），然后继续执行：
 
 ```gdb
-p/x env->pc
-p/x env->sepc
-p/x env->scause
-p env->priv
-p/x env->mstatus
-p/x env->sscratch
+break riscv_raise_exception if exception == 8   # 只有用户态ecall才打断，否则会不断触发其他异常
+break riscv_cpu_do_interrupt if cs->exception_index == 8  # 重要
+continue
 ```
 
-<!-- 此处有截图 -->
+（3）在终端3执行 `si` 让ucore执行ecall，终端2中qemu的gdb会停在异常处理路径上。如图，qemu触发了riscv_raise_exception异常处理，此时异常号exception=8表示用户态ecall，pc=0x800102指向用户态ecall指令。可用`p/x env->pc`查看当前pc。
+![exception](./images/gdb3.png)
 
-此时pc指向用户态ecall指令，sepc保存了ecall的地址，scause为8即 RISCV_EXCP_U_ECALL，特权级priv从 U 态切换到 S 态；
-sstatus.SPP 为 0，表示异常来自 U 态；sstatus.SPIE 保存进入异常前的 SIE，SIE 被清零；stvec 指向内核的__alltraps。
+riscv_raise_exception会把exception_index设为8，然后返回cpu_exec；cpu_exec会调用cpu_handle_exception，从而触发riscv_cpu_do_interrupt。执行c，直到触发断点。
+![interrupt](./images/gdb4.png)
 
-继续单步 QEMU 源码，可以看到 QEMU 设置了 sepc、scause、sstatus，并把 pc 改为 stvec。
+用`next`继续执行 QEMU 源码。如图，QEMU 执行了 riscv_cpu_do_interrupt()，进入 S-mode 分支，并设置sstatus、scause、sepc、sbadaddr、pc等一系列参数。
+![qemu syscall](./images/gdb5.png)
+![qemu syscall](./images/gdb6.png)
 
-<!-- 此处有截图 -->
+可用以下指令查看当前状态。sepc 保存了异常返回地址，对应 ecall 指令；scause为8，表示RISCV_EXCP_U_ECALL即用户态ecall；特权级priv从用户态0提升为内核态1；mstatus包含 SPP、SUM 等状态位；sscratch 保存内核栈地址。
 
-（3）QEMU 处理完异常后，控制流进入 ucore 的 __alltraps。在终端3中继续执行，可以看到：__alltraps首先调用SAVE_ALL保存中断帧，然后调用 trap -> trap_dispatch -> exception_handler -> syscall。此时 ucore 的 exception_handler 会识别 CAUSE_USER_ECALL，执行 `tf->epc += 4`，保证 sret 返回用户态后不会再次执行同一条 ecall；然后执行syscall()，从 current->tf 中取出a0的系统调用号，分发到 sys_putc 等函数，并把返回值写回 tf->gpr.a0。
+```gdb
+p/x env->scause
+p/x env->sepc
+p/x env->pc
+p env->priv
+p/x env->mstatus
+p/x env->stvec
+```
 
-<!-- 此处有截图 -->
+riscv_cpu_do_interrupt执行完毕后，会返回到cpu_handle_exception，将exception_index设为-1并退出，然后返回cpu主执行流。
+
+（4）QEMU 处理完异常后，控制流进入 ucore 的 __alltraps。终端3中上一条si已经执行完成，继续执行si可以看到：__alltraps首先调用SAVE_ALL保存中断帧，包括通用寄存器和sscratch、sstatus、sepc、stval、scause，然后设置栈指针并跳转到trap。
+![SAVE ALL](./images/gdb7.png)
+
+继续执行si，接着调用 trap -> trap_dispatch -> exception_handler。
+![Trap](./images/gdb8.png)
+
+此时 ucore 的 exception_handler 会识别出用户态系统调用 CAUSE_USER_ECALL，然后执行 `tf->epc += 4`，保证 sret 返回用户态后不会再次执行同一条 ecall（可以用p/x $pc查看）；最后执行syscall()，从当前 trapframe 取出调用号和参数，分发给对应内核函数，并把返回值写回 a0。
+![exception_handler](./images/gdb9.png)
+
+syscall接收tf传来的参数，分发到sys_putc执行。此时终端2触发了qemu的riscv_raise_exception，会执行 cputchar，将特权级提升为M-mode，然后调用OpenSBI的输出接口，输出字符 'I'。
 
 4. 调试sret
 
@@ -667,23 +670,22 @@ continue
 此时gdb应该会停在sret之前，可以用以下指令观察参数：
 
 ```gdb
-p/x $pc
+x/20i $pc
 p/x $sepc
 p/x $sstatus
 ```
 
 此时 sepc 已经被 RESTORE_ALL 设置为 ecall 的下一条指令；sstatus.SPP 为 0，表示接下来要返回 U 态。
+![RESTORE_ALL](./images/gdb11.png)
 
-<!-- 此处有截图 -->
-
-（2）回到终端2，在 QEMU 侧设置 sret 相关断点：
+（2）在终端3继续执行到sret前一条指令，然后回到终端2，在 QEMU 侧设置 sret 相关断点：
 
 ```gdb
 break helper_sret
 continue
 ```
 
-然后在终端3继续执行到sret，终端2中qemu的gdb会停在helper_sret中。查看：
+然后在终端3继续执行sret，终端2中qemu的gdb会停在helper_sret中。查看：
 
 ```gdb
 p/x env->pc
@@ -692,9 +694,9 @@ p env->priv
 p/x env->mstatus
 ```
 
-继续单步调试，可以看到 QEMU 模拟sret的过程，包括：读取 sstatus.SPP；因为 SPP = 0，目标特权级为 U；pc = sepc；SIE = SPIE；SPIE = 1；SPP = 0；返回用户态，继续执行 ecall 的下一条指令。此时一次完整的系统调用流程就走完了。
-
-<!-- 此处有截图 -->
+此时sepc为ecall下一条指令，priv=1即内核态。继续单步调试，可以看到 QEMU 模拟sret的过程，包括：读取 sstatus.SPP；因为 SPP = 0，目标特权级为 U；pc = sepc；SIE = SPIE；SPIE = 1；SPP = 0；返回用户态，继续执行 ecall 的下一条指令。此时一次完整的系统调用流程就走完了。
+![helper_sret](./images/gdb12.png)
+![DONE](./images/gdb13.png)
 
 （3）观察结束后，删除 qemu 侧和 ucore 侧的临时断点，避免后续执行被反复打断：
 
@@ -706,9 +708,23 @@ continue
 #### 关键问题
 
 1. 观察一下ecall指令和sret指令是如何被qemu处理的，并简单阅读一下调试中涉及到的qemu源码，解释其中的关键流程。
+
+**答：** 用户态执行 ecall 后，QEMU 的 TCG helper 调用 riscv_raise_exception()，把 cs->exception_index 设为 8，并通过 cpu_loop_exit_restore() 跳回 cpu_exec()；随后 cpu_handle_exception() 调用 riscv_cpu_do_interrupt()，根据 medeleg 判断是否委托给 S-mode。用户 ecall 正常委托时，QEMU 设置 sstatus.SPIE/SPP/SIE、scause=8、sepc，把 pc 设为中断入口 stvec 并切换到 S-mode；然后 ucore 从 __alltraps 开始执行，经 exception_handler 把 tf->epc 加 4，再由 syscall 分发到 sys_putc。 sys_putc 内部的 cputchar 会通过 sbi_console_putchar 再执行一次 S-mode 的 ecall，由 M-mode OpenSBI 输出字符。返回时 RESTORE_ALL 恢复现场，sret 由 QEMU 的 helper_sret 模拟，读取 sstatus.SPP 和 sepc，恢复特权级、SIE/SPIE/SPP 和 PC，最终回到用户态的下一条指令。
+
 2. 在执行ecall和sret这类汇编指令的时候，qemu进行了很关键的一步——指令翻译（TCG Translation），了解一下这个功能，思考一下另一个双重gdb调试的实验是否也涉及到了一些相关的内容。
-3. 记录下你调试过程中比较抓马有趣的细节，以及在观察模拟器通过软件模拟硬件执行的时候了解到的知识。
+
+**答：** QEMU 会由 TCG 把 guest 的基本块翻译成宿主机的 TCG 中间代码并缓存为 TranslationBlock，再由宿主机直接执行。
+cpu_exec() 通过 tb_find() 查找 TB、再由 cpu_loop_exec_tb() 执行；ecall、sret 这类特权指令在翻译阶段会变成对 helper_raise_exception、helper_sret 等 helper 的调用，所以本机 gdb 看到的是 cpu_exec、tcg_cpu_exec、helper_*，而 guest gdb 看到的是 ucore 的 __alltraps、trap、syscall。在 gdb 调试页表查询的分支任务中同样涉及 QEMU 的软件地址翻译和 TLB/TB 失效，get_page_addr_code 正是 TCG 取指/翻译前把 guest 虚拟地址交给软件 MMU 的入口，TLB miss 后经 riscv_cpu_tlb_fill 进入 get_physical_address 遍历三级页表，再由 tlb_set_page 回填 TLB。
+
+3. 记录下调试过程中的细节，以及在观察模拟器通过软件模拟硬件执行的时候了解到的知识。
+
+**答：** 调试中发现用户符号文件必须与 QEMU 实际运行的程序一致；QEMU 侧观察到 riscv_raise_exception 只记录异常并 longjmp 回 cpu_exec，cpu_handle_exception 再调用 riscv_cpu_do_interrupt；输出经历了两次ecall，第一次从U态进入S态，委托给ucore处理异常，第二次trap 调用 sys_putc 经 cputchar 触发 SBI ecall；sret 由宿主 helper_sret 模拟。由此认识到 QEMU 用 TCG/TB 和软件 MMU 模拟硬件，宿主 gdb 看到的是模拟器实现，guest gdb 看到的才是 ucore。
+
 4. 记录实验过程中，有哪些通过大模型解决的问题，记录下当时的情景，你的思路，以及你和大模型交互的过程。
+
+**答：** 加载用户符号时，最初user_main加载的程序是hello.c，但加载的是exit.c的符号表，导致指令流非常奇怪，反汇编里出现 exit/fork/wait 等错位符号；模型检查发现是执行程序与符号表不匹配，修改为exit.c后恢复正常；
+进入 QEMU 调试后，模型帮助区分了 qemu 的几个执行函数，指出 cpu_handle_exception、riscv_cpu_do_interrupt 的断点需要增加用户系统调用的条件，否则可能会触发大量其他中断；
+查看env参数时出现问题，发现是 riscv_cpu_do_interrupt 的 env 尚未初始化，以及 scause/sepc 在 S-mode CSR 更新前可能仍是上一次中断的旧值。
 
 ---
 
@@ -720,7 +736,7 @@ continue
 - 测试通过的结果（make grade），只有一个
 -->
 
-运行make编译内核，成功通过编译；然后运行make qemu，运行成功。如图，物理页管理、页表、VMA 检查正常通过；init_main成功创建user_main进程块，随后从内核线程切换成用户进程，执行用户程序并成功输出。
+运行make编译内核，成功通过编译；然后运行make qemu，运行成功。如图，物理页管理、页表、VMA 检查正常通过；init_main成功创建user_main进程块，随后从内核线程切换成用户进程，fork子进程、执行用户程序并成功退出。
 
 ![make qemu](./images/qemu.png)
 
@@ -744,15 +760,22 @@ divzero:                 (11.3s)
 
 ### 对操作系统的理解
 
-1. 列出你们认为本实验中重要的知识点，以及与对应的 OS 原理中的知识点，并简要说明二者的含义、关系和差异
-2. 列出你们认为 OS 原理中很重要、但在本实验中没有对应上的知识点
+1. 列出你们认为本实验中重要的知识点，以及与对应的 OS 原理中的知识点，并简要说明二者的含义、关系和差异：
 
-进程复制与退出的本质是进程控制块、地址空间、执行现场三者的一致。`do_fork` 不能只复制页表，还要复制 trapframe、内核栈和父子关系；`do_exit` 必须先切回内核页表再释放用户地址空间，否则会在已释放的页表上取指；`copy_range` 里 `share` 与按页复制，是"共享"和"写时拷贝前身"的分界。这些对应 OS 原理中 fork 的父子语义、进程树与僵尸进程回收。
+（1）进程复制与退出的本质是进程控制块、地址空间、执行现场三者的一致。`do_fork` 不能只复制页表，还要复制 trapframe、内核栈和父子关系；`do_exit` 必须先切回内核页表再释放用户地址空间，否则会在已释放的页表上取指；`copy_range` 里 `share` 与按页复制是共享和"写时拷贝前身的分界；这些对应 OS 原理中 fork 的父子语义、进程树与僵尸进程回收。
+
+（2）kernel_execve/do_execve/load_icode 负责解析嵌入内核的 ELF、创建新的 mm 和 VMA、建立用户页表、装入代码/数据/栈，并构造带用户入口和栈指针的 trapframe；用户执行 ecall 后，__alltraps 保存现场，exception_handler 前移 epc，syscall 按 a0 分发并把返回值写回 tf->gpr.a0，最后由 RESTORE_ALL 和 sret 返回用户态。这对应 OS 原理中的 exec/ELF 装载、进程地址空间、用户态/内核态隔离、系统调用 ABI 和上下文保存恢复；差别在于本实验的用户程序是编译期嵌入内核的静态 ELF，没有文件系统和按需分页，参数校验和系统调用表也更简化。
+
+2. 列出你们认为 OS 原理中很重要、但在本实验中没有对应上的知识点：
+
+未覆盖文件系统和磁盘 I/O，用户程序直接嵌入内核，没有 open/read/write、页缓存和块设备路径；虚拟内存方面只做了页表建立和缺页处理的简化版本，没有真正的按需分页、页面置换、swap 和 mmap；进程间通信、信号、线程/共享内存，以及多核下的锁竞争、死锁和内存一致性都没有涉及；调度器只有单核 FIFO 轮转，没有优先级、CFS、实时调度和多核负载均衡；设备部分缺少完整驱动、DMA 和中断下半部。
 
 ### AI 协作开发的经验
 
 1. 先拉取队友最新提交、定位自己模块的标记，再按源码和report逐字段核对接口后一次性实现；
-2. 用 make 单独编译隔离测试代码，再用 gdb 断点抓寄存器和内存定位启动问题，区分环境差异和代码 bug。
+2. 用 make 单独编译隔离测试代码，再用 gdb 断点抓寄存器和内存定位启动问题，区分环境差异和代码 bug；
+3. 要把报错信息完整贴给 AI，有时 bug 不一定发生在报错文件内部；
+4. 环境问题是正常且常见的，涉及核心配置文件尽量亲自修改，否则AI可能会进行负向优化导致更多错误。
 
 
 ---
