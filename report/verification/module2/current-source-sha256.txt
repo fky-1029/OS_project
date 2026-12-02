@@ -1,8 +1,0 @@
-# Final formal working-tree files; baseline cca2559f3a3231e1cccd75d34cd9b7f041a91d82
-# These hashes match the W-round source snapshot, not the instrumented test copies.
-41a33476b34d8e5f600e6c9999a8f050c9b8c5a5d0f7eddc97e83246bebd5f96  code/kern/process/proc.c
-ae2e5524199c682d9a16f8b673963497dcc153be979eb7fbb73da4bbf85fcc48  code/kern/process/proc.h
-bc9f6a46e74cfd361bf38215e6f7f0493d331e024b2bbe6e00baa75fff0e3593  code/kern/syscall/syscall.c
-ece7b1f2446ea217663a321be1aa31737f728d10b516d935ac9287df03e7cef4  code/kern/trap/trapentry.S
-02b69e743800d432d14044f26561c4a5845f6fca79bbddc30873c2946f19cb7b  code/kern/mm/pmm.c
-3a4165d6395fde615d96531e16d730765907f692e776f4b25c3d0ea052edff6b  code/kern/schedule/sched.c

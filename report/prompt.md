@@ -131,19 +131,14 @@ sys_pgdir
 
 ````
 
-<a id="module2-prompts"></a>
 
 ## 功能模块二
 
 **负责人：** 2413671-吕旭婧
 
-下面按发送顺序保留四条实际用户提示词，不合并为一条“最终提示词”。前三条原消息中的排版反斜杠和转义字符也保留；独立文本与来源哈希见 [提示词索引](verification/module2/prompts/index.json)。
-
-<a id="module2-stage1"></a>
+本模块提示词分为四个部分：
 
 ### 第 1 阶段：只读检查
-
-[原文文件](verification/module2/prompts/01-inspection.txt)
 
 ````text
 [PROMPT：任务与范围]\
@@ -178,11 +173,7 @@ sys_pgdir
 
 ````
 
-<a id="module2-stage2"></a>
-
 ### 第 2 阶段：装载实现
-
-[原文文件](verification/module2/prompts/02-loader.txt)
 
 ````text
 [PROMPT]\
@@ -223,11 +214,8 @@ sys_pgdir
 
 ````
 
-<a id="module2-stage3"></a>
-
 ### 第 3 阶段：exec 与启动
 
-[原文文件](verification/module2/prompts/03-exec.txt)
 
 ````text
 [PROMPT]\
@@ -256,11 +244,7 @@ sys_pgdir
 
 ````
 
-<a id="module2-stage4"></a>
-
 ### 第 4 阶段：do_wait
-
-[原文文件](verification/module2/prompts/04-wait.txt)
 
 ````text
 [PROMPT]
@@ -287,6 +271,7 @@ sys_pgdir
 
 完成后给我：do_wait 的实际逻辑、测试结果、仍需组员落实的 fork/exit 接口、正式构建状态，以及有没有发现需要回改此前模块二代码的问题。提示词和日志继续保留，报告归档放到下一阶段。
 ````
+
 
 ## 功能模块三
 

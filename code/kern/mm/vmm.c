@@ -202,6 +202,8 @@ out:
     return ret;
 }
 
+//lab5 function3 2413396
+
 // dup_mmap - 按 vma 粒度把 from 的所有虚拟内存区复制到 to，并逐页复制内容建立新映射
 int dup_mmap(struct mm_struct *to, struct mm_struct *from)
 {
@@ -223,7 +225,6 @@ int dup_mmap(struct mm_struct *to, struct mm_struct *from)
     }
     return 0;
 }
-
 
 
 void exit_mmap(struct mm_struct *mm)

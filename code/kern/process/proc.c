@@ -179,6 +179,9 @@ copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf)
     proc->context.sp = (uintptr_t)proc->tf;
 }
 
+
+//lab5 function3 2413396 update copy_mm & do_fork
+
 // copy_mm - 决定子进程与父进程共享还是复制地址空间，并把页表根写入 proc->pgdir
 //   oldmm == NULL      : 内核线程，无用户地址空间，直接沿用内核页表 boot_pgdir_pa
 //   clone_flags 含 CLONE_VM : 线程共享父进程 mm，引用计数 +1
@@ -341,100 +344,6 @@ void proc_init(void)
     assert(initproc != NULL && initproc->pid == 1);
 }
 
-// do_exit - 当前进程退出：回收用户地址空间、置僵尸态、唤醒等待的父进程、
-//   把子进程过继给 initproc，最后 schedule() 让出 CPU（不再返回）。
-int do_exit(int error_code)
-{
-    if (current == idleproc)
-    {
-        panic("idleproc exit.\n");
-    }
-    if (current == initproc)
-    {
-        panic("initproc exit.\n");
-    }
-
-    struct mm_struct *mm = current->mm;
-    if (mm != NULL)
-    {
-        // 先切回内核页表，再释放用户地址空间，避免在已释放的页表上取指
-        write_csr(satp, ((uintptr_t)SATP_MODE_SV39 << 60) | (boot_pgdir_pa >> RISCV_PGSHIFT));
-        flush_tlb();
-        if (mm_count_dec(mm) == 0)
-        {
-            exit_mmap(mm);
-            put_pgdir(mm);
-            mm_destroy(mm);
-        }
-        current->mm = NULL;
-    }
-    current->state = PROC_ZOMBIE;
-    current->exit_code = error_code;
-
-    bool intr_flag;
-    struct proc_struct *proc;
-    local_intr_save(intr_flag);
-    {
-        // 唤醒正在等待子进程退出的父进程
-        proc = current->parent;
-        if (proc->wait_state == WT_CHILD)
-        {
-            wakeup_proc(proc);
-        }
-        // 把本进程的所有子进程过继给 initproc
-        while (current->cptr != NULL)
-        {
-            proc = current->cptr;
-            current->cptr = proc->optr;
-
-            proc->yptr = NULL;
-            if ((proc->optr = initproc->cptr) != NULL)
-            {
-                initproc->cptr->yptr = proc;
-            }
-            proc->parent = initproc;
-            initproc->cptr = proc;
-            if (proc->state == PROC_ZOMBIE)
-            {
-                if (initproc->wait_state == WT_CHILD)
-                {
-                    wakeup_proc(initproc);
-                }
-            }
-        }
-    }
-    local_intr_restore(intr_flag);
-
-    schedule();
-    panic("do_exit will not return!! %d.\n", current->pid);
-}
-
-// do_yield - 主动让出 CPU：置 need_resched，调度器下次会重新调度
-int do_yield(void)
-{
-    current->need_resched = 1;
-    return 0;
-}
-
-// do_kill - 给目标进程打上退出标志，若它正被中断式等待则唤醒，让它走到 do_exit
-int do_kill(int pid)
-{
-    struct proc_struct *proc;
-    if ((proc = find_proc(pid)) != NULL && proc != idleproc)
-    {
-        if (!(proc->flags & PF_EXITING))
-        {
-            proc->flags |= PF_EXITING;
-            if (proc->wait_state & WT_INTERRUPTED)
-            {
-                wakeup_proc(proc);
-            }
-            return 0;
-        }
-        return -E_KILLED;
-    }
-    return -E_INVAL;
-}
 
 // cpu_idle - at the end of kern_init, the kernel will go to cpu_idle, and the
 // idle process will wait until a runnable process needs to be rescheduled.
@@ -656,9 +565,6 @@ put_pgdir(struct mm_struct *mm)
 {
     free_page(kva2page(mm->pgdir));
 }
-
-//lab5 function3 YOUR CODE update copy_mm
-
 
 
 //lab5 function2 2413671 load_icode
@@ -1153,10 +1059,102 @@ do_wait(int pid, int *code_store)
 }
 
 
-//lab5 function3 YOUR CODE
+//lab5 function4 2413396
 
+// do_exit - 当前进程退出：回收用户地址空间、置僵尸态、唤醒等待的父进程、
+//   把子进程过继给 initproc，最后 schedule() 让出 CPU（不再返回）。
+int do_exit(int error_code)
+{
+    if (current == idleproc)
+    {
+        panic("idleproc exit.\n");
+    }
+    if (current == initproc)
+    {
+        panic("initproc exit.\n");
+    }
 
-//lab5 function4 YOUR CODE
+    struct mm_struct *mm = current->mm;
+    if (mm != NULL)
+    {
+        // 先切回内核页表，再释放用户地址空间，避免在已释放的页表上取指
+        write_csr(satp, ((uintptr_t)SATP_MODE_SV39 << 60) | (boot_pgdir_pa >> RISCV_PGSHIFT));
+        flush_tlb();
+        if (mm_count_dec(mm) == 0)
+        {
+            exit_mmap(mm);
+            put_pgdir(mm);
+            mm_destroy(mm);
+        }
+        current->mm = NULL;
+    }
+    current->state = PROC_ZOMBIE;
+    current->exit_code = error_code;
+
+    bool intr_flag;
+    struct proc_struct *proc;
+    local_intr_save(intr_flag);
+    {
+        // 唤醒正在等待子进程退出的父进程
+        proc = current->parent;
+        if (proc->wait_state == WT_CHILD)
+        {
+            wakeup_proc(proc);
+        }
+        // 把本进程的所有子进程过继给 initproc
+        while (current->cptr != NULL)
+        {
+            proc = current->cptr;
+            current->cptr = proc->optr;
+
+            proc->yptr = NULL;
+            if ((proc->optr = initproc->cptr) != NULL)
+            {
+                initproc->cptr->yptr = proc;
+            }
+            proc->parent = initproc;
+            initproc->cptr = proc;
+            if (proc->state == PROC_ZOMBIE)
+            {
+                if (initproc->wait_state == WT_CHILD)
+                {
+                    wakeup_proc(initproc);
+                }
+            }
+        }
+    }
+    local_intr_restore(intr_flag);
+
+    schedule();
+    panic("do_exit will not return!! %d.\n", current->pid);
+}
+
+// do_yield - 主动让出 CPU：置 need_resched，调度器下次会重新调度
+int do_yield(void)
+{
+    current->need_resched = 1;
+    return 0;
+}
+
+// do_kill - 给目标进程打上退出标志，若它正被中断式等待则唤醒，让它走到 do_exit
+int do_kill(int pid)
+{
+    struct proc_struct *proc;
+    if ((proc = find_proc(pid)) != NULL && proc != idleproc)
+    {
+        if (!(proc->flags & PF_EXITING))
+        {
+            proc->flags |= PF_EXITING;
+            if (proc->wait_state & WT_INTERRUPTED)
+            {
+                wakeup_proc(proc);
+            }
+            return 0;
+        }
+        return -E_KILLED;
+    }
+    return -E_INVAL;
+}
 
 
 #define __KERNEL_EXECVE(name, binary, size) ({           \

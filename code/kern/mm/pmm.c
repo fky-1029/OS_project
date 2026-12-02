@@ -389,6 +389,7 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
     } while (d1start != 0 && d1start < end);
 }
 
+//lab5 function3 2413396
 
 // copy_range - 把 [start, end) 区间里 from 页表的有效页面复制到 to 页表
 //   share=1 : 直接共享物理页（只建映射，引用计数 +1）
