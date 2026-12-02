@@ -370,7 +370,8 @@ static int load_icode(unsigned char *binary, size_t size);
 
 #### 提示词与实现迭代过程
 
-模块按四个阶段推进，分为只读检查、装载实现、exec 与启动、do_wait四个部分的提示词。
+模块按四个阶段推进，分为只读检查、装载实现、exec 与启动、do_wait四个部分的提示词。本部分内容较长，具体见prompt.md：
+[模块二提示词](prompt.md#功能模块二)
 
 #### 遇到的问题与处理
 
@@ -719,9 +720,12 @@ continue
 - 测试通过的结果（make grade），只有一个
 -->
 
-**测试截图：**
+运行make编译内核，成功通过编译；然后运行make qemu，运行成功。如图，物理页管理、页表、VMA 检查正常通过；init_main成功创建user_main进程块，随后从内核线程切换成用户进程，执行用户程序并成功输出。
 
-![测试结果截图](./images/test_result.png)
+![make qemu](./images/qemu.png)
+
+运行make grade进行测试。
+
 
 ---
 

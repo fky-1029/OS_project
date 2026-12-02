@@ -1,0 +1,6 @@
+# Shell and build helper files are executed by WSL/Linux tools.
+# Force LF so CRLF does not break /bin/sh parsing or Make/Python helpers.
+*.sh text eol=lf
+Makefile text eol=lf
+*.mk text eol=lf
+*.py text eol=lf
