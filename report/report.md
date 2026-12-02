@@ -22,7 +22,7 @@
 
 | 成员 | 负责的报告部分 |
 |------|----------------|
-| 2413406-黄婉文 | 功能模块一，分支任务，challenge，代码迁移 |
+| 2413406-黄婉文 | 功能模块一，分支任务，challenge，测试验证 |
 | 2413396-范珂祎 | 模块三、模块四，测试验证，总结与收获 |
 | 2413671-吕旭婧 | 模块二实现、提示词、调试与验证 |
 
@@ -724,8 +724,19 @@ continue
 
 ![make qemu](./images/qemu.png)
 
-运行make grade进行测试。
+运行make grade进行测试。发现divzero执行报错：
+```text
+divzero:                 (11.3s)
+  -check result:                             WRONG
+   -e !! error: missing 'value is -1.'
+```
+分析发现是GCC编译时将除以0识别为未定义行为，在-O2下把代码优化掉了。在divzero.c的main函数前增加`__attribute__((optimize("O0")))`，显式指定-O0，防止编译器优化。
 
+另外在测试时发现make grade执行比较慢，因为每次执行都要等待内核关机（大约10秒）。grade.sh中虽然有`DEFS+=-DDEBUG_GRADE`，但后续make时会被覆盖导致参数无效。在grade.sh开头添加`export DEFS="-DDEBUG_GRADE"`即可解决，测试时间大大减少。
+
+如图，make grade测试全部通过。
+
+![make grade](./images/grade.png)
 
 ---
 

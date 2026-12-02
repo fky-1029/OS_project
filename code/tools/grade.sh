@@ -1,4 +1,5 @@
 #!/bin/sh
+export DEFS="-DDEBUG_GRADE"
 
 verbose=false
 if [ "x$1" = "x-v" ]; then

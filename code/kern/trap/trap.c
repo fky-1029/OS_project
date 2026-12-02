@@ -122,6 +122,11 @@ void interrupt_handler(struct trapframe *tf)
             break;
         case IRQ_S_TIMER:
             clock_set_next_event();
+            // 让出 CPU 给其他进程运行
+            if (current != NULL)
+            {
+                current->need_resched = 1;
+            }
             if (++ticks % TICK_NUM == 0)
             {
                 print_ticks();

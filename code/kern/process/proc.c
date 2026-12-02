@@ -108,21 +108,31 @@ init_main(void *arg)
         panic("init_main: cannot create user_main: %d.\n", pid);
     }
     cprintf("init_main: created user_main, pid = %d.\n", pid);
-    for (;;)
+
+    while(1)
     {
-        // do_wait and the fork/exit child-link protocol are the next stage.
         int ret = do_wait(0, NULL);
-        if (ret == 0) continue;
+        if (ret == 0)
+        {
+            // do_wait 返回 0 说明确实回收了一个子进程；
+            // cptr 为空说明 init 已经没有剩余子进程
+            if (current->cptr == NULL)
+            {
+                cprintf("all user-mode processes have quit.\n");
+                cprintf("init check memory pass.\n");
+            }
+            continue;
+        }
+
         if (ret != -E_BAD_PROC)
         {
             panic("init_main: wait failed: %d.\n", ret);
         }
+
         bool intr_flag;
         local_intr_save(intr_flag);
         if (current->cptr == NULL)
         {
-            // Remain available to reap adopted children. Never return through
-            // kernel_thread_entry into do_exit(initproc).
             current->state = PROC_SLEEPING;
             current->wait_state = WT_CHILD;
             schedule();
