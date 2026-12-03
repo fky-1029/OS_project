@@ -158,6 +158,16 @@ void exception_handler(struct trapframe *tf)
             tf->epc += 4;
             syscall();
             break;
+        case CAUSE_STORE_PAGE_FAULT:
+            if (current == NULL || current->mm == NULL ||
+                do_pgfault(current->mm, tf->cause, tf->tval) != 0)
+            {
+                do_exit(-E_KILLED);
+            }
+            break;
+        case CAUSE_LOAD_PAGE_FAULT:
+            do_exit(-E_KILLED);
+            break;
         case CAUSE_ILLEGAL_INSTRUCTION:
             cprintf("Illegal instruction at 0x%08x\n", tf->epc);
             tf->epc += ((*(uint16_t *)tf->epc) & 0x3) == 0x3 ? 4 : 2;

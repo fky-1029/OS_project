@@ -94,6 +94,7 @@ static void remove_links(struct proc_struct *proc);
 static void unhash_proc(struct proc_struct *proc);
 static int setup_pgdir(struct mm_struct *mm);
 static void put_pgdir(struct mm_struct *mm);
+static void cow_check(void);
 
 // init_main - the second kernel thread used to create user_main kernel threads
 //lab5 function2 2413671 update init_main
@@ -194,7 +195,7 @@ copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf)
 // copy_mm - 决定子进程与父进程共享还是复制地址空间，并把页表根写入 proc->pgdir
 //   oldmm == NULL      : 内核线程，无用户地址空间，直接沿用内核页表 boot_pgdir_pa
 //   clone_flags 含 CLONE_VM : 线程共享父进程 mm，引用计数 +1
-//   普通 fork           : mm_create + setup_pgdir + dup_mmap 复制整个用户地址空间
+//   普通 fork           : mm_create + setup_pgdir + dup_mmap，通过 COW 共享用户页
 static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
     struct mm_struct *mm, *oldmm = current->mm;
@@ -351,6 +352,7 @@ void proc_init(void)
 
     assert(idleproc != NULL && idleproc->pid == 0);
     assert(initproc != NULL && initproc->pid == 1);
+    cow_check();
 }
 
 
@@ -917,6 +919,52 @@ bad_input:
     return ret; // No address-space or trapframe changes before this point.
 }
 
+// cow_check - 内核态 COW 自检：共享、写复制、最后一个映射恢复可写
+static void
+cow_check(void)
+{
+    struct mm_struct *from = mm_create();
+    struct mm_struct *to = mm_create();
+    assert(from != NULL && to != NULL);
+    assert(setup_pgdir(from) == 0);
+    assert(setup_pgdir(to) == 0);
+    assert(mm_map(from, USERBASE, PGSIZE, VM_READ | VM_WRITE, NULL) == 0);
+    assert(mm_map(to, USERBASE, PGSIZE, VM_READ | VM_WRITE, NULL) == 0);
+
+    struct Page *page = alloc_page();
+    assert(page != NULL);
+    memset(page2kva(page), 0x5a, PGSIZE);
+    assert(page_insert(from->pgdir, page, USERBASE, PTE_U | PTE_R | PTE_W) == 0);
+    assert(copy_range(to->pgdir, from->pgdir, USERBASE, USERBASE + PGSIZE, 1) == 0);
+
+    pte_t *fpte = get_pte(from->pgdir, USERBASE, 0);
+    pte_t *tpte = get_pte(to->pgdir, USERBASE, 0);
+    assert(fpte != NULL && tpte != NULL);
+    assert((*fpte & (PTE_W | PTE_COW)) == PTE_COW);
+    assert((*tpte & (PTE_W | PTE_COW)) == PTE_COW);
+    assert(page_ref(page) == 2);
+
+    assert(do_pgfault(to, CAUSE_STORE_PAGE_FAULT, USERBASE) == 0);
+    tpte = get_pte(to->pgdir, USERBASE, 0);
+    assert(tpte != NULL && (*tpte & PTE_W) && !(*tpte & PTE_COW));
+    assert(page_ref(page) == 1);
+
+    assert(do_pgfault(from, CAUSE_STORE_PAGE_FAULT, USERBASE) == 0);
+    fpte = get_pte(from->pgdir, USERBASE, 0);
+    assert(fpte != NULL && (*fpte & PTE_W) && !(*fpte & PTE_COW));
+    assert(page_ref(page) == 1);
+
+    exit_mmap(to);
+    put_pgdir(to);
+    mm_destroy(to);
+    exit_mmap(from);
+    put_pgdir(from);
+    mm_destroy(from);
+    assert(page_ref(page) == 0);
+
+    cprintf("cow_check() succeeded!\n");
+}
+
 //lab5 function2 2413671 do_wait
 // 存储子进程退出码到用户空间，返回 1 表示成功，0 表示失败
 static bool wait_store_exit_code(struct mm_struct *mm, int *store, int code)
@@ -935,8 +983,15 @@ static bool wait_store_exit_code(struct mm_struct *mm, int *store, int code)
     while (left != 0)
     {   // 遍历用户空间的页表，找到对应的物理页并计算每页的拷贝长度
         pte_t *pte = get_pte(mm->pgdir, addr, 0);
-        uint32_t required = PTE_V | PTE_U | PTE_R | PTE_W;
+        uint32_t required = PTE_V | PTE_U | PTE_R;
         if (pte == NULL || (*pte & required) != required) return 0;
+        if (!(*pte & PTE_W))
+        {
+            if (!(*pte & PTE_COW)) return 0;
+            if (do_pgfault(mm, CAUSE_STORE_PAGE_FAULT, addr) != 0) return 0;
+            pte = get_pte(mm->pgdir, addr, 0);
+            if (pte == NULL || !(*pte & PTE_W)) return 0;
+        }
         assert(parts < 2);
         size_t count = PGSIZE - PGOFF(addr);
         if (count > left) count = left;
@@ -1176,7 +1231,7 @@ static int user_main(void *arg)
 #ifdef TEST
     int ret = KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
 #else
-    int ret = KERNEL_EXECVE(exit);
+    int ret = KERNEL_EXECVE(cow_test);
 #endif
     panic("user_main: kernel_execve failed: %d.\n", ret);
 }

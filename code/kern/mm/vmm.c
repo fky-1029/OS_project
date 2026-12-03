@@ -8,6 +8,8 @@
 #include <riscv.h>
 #include <kmalloc.h>
 
+volatile unsigned int pgfault_num = 0;
+
 /*
   vmm design include two parts: mm_struct (mm) & vma_struct (vma)
   mm is the memory manager for the set of continuous virtual memory
@@ -221,15 +223,63 @@ int dup_mmap(struct mm_struct *to, struct mm_struct *from)
             return -E_NO_MEM;
         }
         insert_vma_struct(to, nvma);    // 将新 vma 插入 to 的 vma 链表中
-        // 复制 from 的页表中 vma 对应的页到 to 的页表中，share=0 表示不共享物理页，而是分配新页并 memcpy 内容
-        if (copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 0) != 0) // 调用 copy_range 函数复制页表项
-        {
-            return -E_NO_MEM;
-        }
+        // COW：可写页在父子双方清 W、设 COW；只读页直接共享
+        if (copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 1) != 0)
         {
             return -E_NO_MEM;
         }
     }
+    return 0;
+}
+
+// do_pgfault - 处理 COW 写缺页：ref==1 恢复写权限，ref>1 复制新页
+int do_pgfault(struct mm_struct *mm, uint32_t cause, uintptr_t addr)
+{
+    (void)cause;
+    pgfault_num++;
+
+    if (mm == NULL)
+    {
+        return -E_INVAL;
+    }
+    struct vma_struct *vma = find_vma(mm, addr);
+    if (vma == NULL || !(vma->vm_flags & VM_WRITE))
+    {
+        return -E_INVAL;
+    }
+
+    pte_t *ptep = get_pte(mm->pgdir, addr, 0);
+    if (ptep == NULL || !(*ptep & PTE_V) || !(*ptep & PTE_U))
+    {
+        return -E_INVAL;
+    }
+    if (!(*ptep & PTE_COW))
+    {
+        return -E_INVAL;
+    }
+
+    struct Page *page = pte2page(*ptep);
+    if (page_ref(page) == 1)
+    {
+        *ptep = (*ptep & ~PTE_COW) | PTE_W;
+        tlb_invalidate(mm->pgdir, addr);
+        return 0;
+    }
+
+    struct Page *npage = alloc_page();
+    if (npage == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    memcpy(page2kva(npage), page2kva(page), PGSIZE);
+
+    uint32_t perm = (*ptep & PTE_USER & ~PTE_COW) | PTE_W;
+    if (page_insert(mm->pgdir, npage, addr, perm) != 0)
+    {
+        free_page(npage);
+        return -E_NO_MEM;
+    }
+    tlb_invalidate(mm->pgdir, addr);
     return 0;
 }
 

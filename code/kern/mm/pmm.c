@@ -392,16 +392,16 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 //lab5 function3 2413396
 
 // copy_range - 把 [start, end) 区间里 from 页表的有效页面复制到 to 页表
-//   share=1 : 直接共享物理页（只建映射，引用计数 +1）
-//   share=0 : 分配新页、memcpy 内容、再建映射（普通 fork 的写时拷贝前身）
+//   share=1 : COW 共享，可写页在父子双方清 W、设 PTE_COW
+//   share=0 : 分配新页并完整复制内容
 int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
 {
     assert(start % PGSIZE == 0 && end % PGSIZE == 0);
     assert(USER_ACCESS(start, end));
 
     do
-    {   // 遍历 [start, end) 区间的每一页，获取 from 页表中对应的 pte
-        pte_t *ptep = get_pte(from, start, 0), *nptep;
+    {
+        pte_t *ptep = get_pte(from, start, 0);
         if (ptep == NULL)
         {
             start = ROUNDDOWN(start + PTSIZE, PTSIZE);
@@ -409,30 +409,44 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
         }
         if (*ptep & PTE_V)
         {
-            if ((nptep = get_pte(to, start, 1)) == NULL)
-            {
-                return -E_NO_MEM;
-            }
-            uint32_t perm = (*ptep & PTE_USER); // 只保留用户态访问权限位，其他位由 page_insert 设置
-            struct Page *page = pte2page(*ptep);    // 获取 from 页表中对应的物理页
+            uint32_t perm = *ptep & PTE_USER;
+            struct Page *page = pte2page(*ptep);
             assert(page != NULL);
-            int ret = 0;
+
+            // 如果是共享页表项，父子进程都要清除写权限并设置 COW 标志
             if (share)
-            {   // 直接共享物理页（只建映射，引用计数 +1）
-                page_insert(to, page, start, perm);
-                assert(page_ref(page) != 0);
+            {
+                if (*ptep & PTE_W)
+                {
+                    perm = (perm & ~PTE_W) | PTE_COW;
+                    *ptep = (*ptep & ~PTE_W) | PTE_COW;
+                    tlb_invalidate(from, start);
+                }
+                else if (*ptep & PTE_COW)
+                {
+                    perm |= PTE_COW;
+                }
+                if (page_insert(to, page, start, perm) != 0)
+                {
+                    return -E_NO_MEM;
+                }
             }
             else
-            {   // 分配新页、memcpy 内容、再建映射（普通 fork 的写时拷贝）
+            {
                 struct Page *npage = alloc_page();
-                assert(npage != NULL);
+                if (npage == NULL)
+                {
+                    return -E_NO_MEM;
+                }
                 memcpy(page2kva(npage), page2kva(page), PGSIZE);
-                ret = page_insert(to, npage, start, perm);
-                assert(ret == 0);
+                if (page_insert(to, npage, start, perm & ~PTE_COW) != 0)
+                {
+                    free_page(npage);
+                    return -E_NO_MEM;
+                }
             }
-            (void)ret;
         }
-        start += PGSIZE;    // 继续处理下一页
+        start += PGSIZE;
     } while (start != 0 && start < end);
     return 0;
 }

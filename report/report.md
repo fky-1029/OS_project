@@ -530,6 +530,8 @@ int do_kill(int pid);
 
 由于本部分篇幅过长，方便起见将其写成一份单独报告，详见report/cow.md。
 
+**注：git log记录了新增COW机制前的commit，如有需要可以回退版本代码。**
+
 ---
 
 

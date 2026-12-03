@@ -240,5 +240,36 @@ static void cow_check_**(void);    // 内核态自检函数
 
 ````
 
+## 代码修改说明
+
+### 修改文件
+
+- kern/mm/mmu.h 新增 PTE_COW，值为 0x100。
+- kern/mm/pmm.c 修改 copy_range。fork 时可写页在父子双方清 W、设 PTE_COW；只读页直接共享；子进程通过 page_insert 建立映射。
+- kern/mm/vmm.c 修改 dup_mmap，调用 copy_range(..., 1) 进入 COW 路径。 新增 do_pgfault。ref 为 1 时直接恢复写权限；ref 大于 1 时分配新页、复制内容并用 page_insert 替换映射。 新增 pgfault_num 缺页计数。
+- kern/mm/vmm.h 增加 do_pgfault 声明。
+- kern/trap/trap.c exception_handler 增加 CAUSE_STORE_PAGE_FAULT，调用 do_pgfault，不推进 epc，让出错指令重试。 非法 load page fault 直接退出进程。
+- kern/process/proc.c 新增 cow_check 内核态自检。 wait_store_exit_code 增加 COW 页处理，保证 waitpid 能写回退出码。 user_main 默认启动 cow_test。
+- Makefile 增加 -march=rv64gc -fno-pic -fno-pie，避免 QEMU 4.1.1 不支持的 V 指令和启动前 GOT 访问。
+- user/cow_test.c 新增用户态 COW 测试。
+
+### 测试内容
+
+测试用例涵盖子进程写隔离、父进程写隔离、全局数组跨页隔离、多子进程共享、嵌套 fork、最后一个 COW 映射写、waitpid 写回退出码等，测试入口:
+
+- 内核自检： proc_init 末尾调用 cow_check，应输出 cow_check() succeeded!
+- 用户测试： user_main 调用 KERNEL_EXECVE(cow_test)，运行 make qemu 后应输出 cow_test start、各项 cow_test pass。
+- 回归测试： 运行 make grade，检查 exit、forktest、forktree、spin 等原有测试。
+
 
 ## 测试结果
+
+重新编译后运行make qemu测试。如图，输出 cow_check() succeeded，所有cow test测试全部通过。
+
+![cow qemu](./images/cow1.png)
+
+运行make grade测试。如图，所有用户程序全部通过，验证了修改后原有程序的正确性。
+
+![cow grade](./images/cow2.png)
+
+**注：git log记录了新增COW机制前的commit，如有需要可以回退版本代码。**
