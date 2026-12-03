@@ -167,6 +167,7 @@ void mm_destroy(struct mm_struct *mm)
     mm = NULL;
 }
 
+// 在 mm_struct 中查找指定地址 addr 所在的 vma，如果找到则返回该 vma，否则返回 NULL
 int mm_map(struct mm_struct *mm, uintptr_t addr, size_t len, uint32_t vm_flags,
            struct vma_struct **vma_store)
 {
@@ -208,17 +209,23 @@ out:
 int dup_mmap(struct mm_struct *to, struct mm_struct *from)
 {
     assert(to != NULL && from != NULL);
-    list_entry_t *list = &(from->mmap_list), *le = list;
+    list_entry_t *list = &(from->mmap_list), *le = list;    
+    // 遍历 from 的 vma 链表，从后向前复制每个 vma 到 to
     while ((le = list_prev(le)) != list)
     {
         struct vma_struct *vma = le2vma(le, list_link);
+        // 为 to 创建一个新的 vma，并复制 from 的 vma 的起始地址、结束地址和标志
         struct vma_struct *nvma = vma_create(vma->vm_start, vma->vm_end, vma->vm_flags);
         if (nvma == NULL)
         {
             return -E_NO_MEM;
         }
-        insert_vma_struct(to, nvma);
-        if (copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 0) != 0)
+        insert_vma_struct(to, nvma);    // 将新 vma 插入 to 的 vma 链表中
+        // 复制 from 的页表中 vma 对应的页到 to 的页表中，share=0 表示不共享物理页，而是分配新页并 memcpy 内容
+        if (copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 0) != 0) // 调用 copy_range 函数复制页表项
+        {
+            return -E_NO_MEM;
+        }
         {
             return -E_NO_MEM;
         }
@@ -272,8 +279,7 @@ void vmm_init(void)
 }
 
 // check_vmm - check correctness of vmm
-static void
-check_vmm(void)
+static void check_vmm(void)
 {
     // size_t nr_free_pages_store = nr_free_pages();
 
@@ -349,6 +355,8 @@ check_vma_struct(void)
 
     cprintf("check_vma_struct() succeeded!\n");
 }
+
+// 辅助函数：检查用户空间的内存访问权限
 bool user_mem_check(struct mm_struct *mm, uintptr_t addr, size_t len, bool write)
 {
     if (mm != NULL)

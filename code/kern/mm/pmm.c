@@ -400,7 +400,7 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
     assert(USER_ACCESS(start, end));
 
     do
-    {
+    {   // 遍历 [start, end) 区间的每一页，获取 from 页表中对应的 pte
         pte_t *ptep = get_pte(from, start, 0), *nptep;
         if (ptep == NULL)
         {
@@ -413,17 +413,17 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
             {
                 return -E_NO_MEM;
             }
-            uint32_t perm = (*ptep & PTE_USER);
-            struct Page *page = pte2page(*ptep);
+            uint32_t perm = (*ptep & PTE_USER); // 只保留用户态访问权限位，其他位由 page_insert 设置
+            struct Page *page = pte2page(*ptep);    // 获取 from 页表中对应的物理页
             assert(page != NULL);
             int ret = 0;
             if (share)
-            {
+            {   // 直接共享物理页（只建映射，引用计数 +1）
                 page_insert(to, page, start, perm);
                 assert(page_ref(page) != 0);
             }
             else
-            {
+            {   // 分配新页、memcpy 内容、再建映射（普通 fork 的写时拷贝）
                 struct Page *npage = alloc_page();
                 assert(npage != NULL);
                 memcpy(page2kva(npage), page2kva(page), PGSIZE);
@@ -432,13 +432,13 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
             }
             (void)ret;
         }
-        start += PGSIZE;
+        start += PGSIZE;    // 继续处理下一页
     } while (start != 0 && start < end);
     return 0;
 }
 
 
-//lab4 请补充你在lab4中的代码
+//lab4 
 static void page_mapping_invalidate(pde_t *pgdir, uintptr_t la,
                                     bool table_entries_may_have_changed)
 {

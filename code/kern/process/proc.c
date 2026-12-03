@@ -162,9 +162,9 @@ static struct proc_struct * alloc_proc(void)
         memset(proc->name, 0, sizeof(proc->name));
         list_init(&(proc->list_link));
         list_init(&(proc->hash_link));
-        proc->exit_code = 0;
-        proc->wait_state = 0;
-        proc->cptr = proc->yptr = proc->optr = NULL;
+        proc->exit_code = 0;    // 新增退出码
+        proc->wait_state = 0;   // 新增等待状态
+        proc->cptr = proc->yptr = proc->optr = NULL;    // 新增父子/兄弟关系指针
     }
     return proc;
 }
@@ -199,29 +199,30 @@ static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
     struct mm_struct *mm, *oldmm = current->mm;
     if (oldmm == NULL)
-    {
+    {   // 内核线程，无用户地址空间，直接沿用内核页表 boot_pgdir_pa
         proc->mm = NULL;
         proc->pgdir = boot_pgdir_pa;
         return 0;
     }
     if (clone_flags & CLONE_VM)
-    {
+    {   // 线程共享父进程 mm，引用计数 +1
         mm = oldmm;
         goto good_mm;
     }
 
     int ret = -E_NO_MEM;
-    if ((mm = mm_create()) == NULL)
+    if ((mm = mm_create()) == NULL) // 分配 mm_struct
     {
         goto bad_mm;
     }
-    if (setup_pgdir(mm) != 0)
-    {
+    if (setup_pgdir(mm) != 0)   // 分配页表
+    {  
         goto bad_pgdir_cleanup_mm;
     }
+    // 加锁以防止在复制地址空间时父进程的 mm 被修改
     lock_mm(oldmm);
-    {
-        ret = dup_mmap(mm, oldmm);
+    {   
+        ret = dup_mmap(mm, oldmm);  // 复制父进程的虚拟内存区和页表到子进程的 mm
     }
     unlock_mm(oldmm);
     if (ret != 0)
@@ -229,16 +230,16 @@ static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
         goto bad_dup_cleanup_pgdir;
     }
 
-good_mm:
+good_mm:    // 成功创建或共享 mm，增加引用计数并设置 proc->mm 和 proc->pgdir
     mm_count_inc(mm);
     proc->mm = mm;
     proc->pgdir = PADDR(mm->pgdir);
     return 0;
 
-bad_dup_cleanup_pgdir:
+bad_dup_cleanup_pgdir:  // 复制地址空间失败，清理 pgdir 和 mm
     exit_mmap(mm);
     put_pgdir(mm);
-bad_pgdir_cleanup_mm:
+bad_pgdir_cleanup_mm:   // 清理页表失败，销毁 mm
     mm_destroy(mm);
 bad_mm:
     return ret;
@@ -257,29 +258,29 @@ int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
         goto fork_out;
     }
     ret = -E_NO_MEM;
-    if ((proc = alloc_proc()) == NULL)
-    {
+    if ((proc = alloc_proc()) == NULL)  // 分配 PCB
+    {   
         goto fork_out;
     }
     proc->parent = current;
     assert(current->wait_state == 0);
 
-    if (setup_kstack(proc) != 0)
+    if (setup_kstack(proc) != 0)    // 分配内核栈
     {
         goto bad_fork_cleanup_proc;
     }
-    if (copy_mm(clone_flags, proc) != 0)
+    if (copy_mm(clone_flags, proc) != 0)    // 复制或共享地址空间
     {
         goto bad_fork_cleanup_kstack;
     }
-    copy_thread(proc, stack, tf);
+    copy_thread(proc, stack, tf);   // 构造 trapframe 和上下文
 
     bool intr_flag;
     local_intr_save(intr_flag);
     {
         proc->pid = get_pid();
-        hash_proc(proc);
-        set_links(proc);
+        hash_proc(proc);    // 把新进程挂到哈希链表
+        set_links(proc);    // lab5 更新：挂接父子/兄弟关系
     }
     local_intr_restore(intr_flag);
 
@@ -302,12 +303,12 @@ int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
 {
     struct trapframe tf;
     memset(&tf, 0, sizeof(struct trapframe));
-    tf.gpr.s0 = (uintptr_t)fn;
-    tf.gpr.s1 = (uintptr_t)arg;
+    tf.gpr.s0 = (uintptr_t)fn;    // fn 是新内核线程要执行的函数入口
+    tf.gpr.s1 = (uintptr_t)arg;    // arg 是传递给新内核线程的参数
     tf.gpr.ra = (uintptr_t)kernel_thread_entry;
     tf.status = (read_csr(sstatus) | SSTATUS_SPP | SSTATUS_SPIE) & ~SSTATUS_SIE;
     tf.epc = (uintptr_t)kernel_thread_entry;
-    return do_fork(clone_flags | CLONE_VM, 0, &tf);
+    return do_fork(clone_flags | CLONE_VM, 0, &tf);  // lab5 更新：内核线程共享父进程的 mm
 }
 
 // proc_init - 初始化进程管理全局结构，创建 idleproc 和 initproc
@@ -388,16 +389,14 @@ void proc_run(struct proc_struct *proc)
 
 
 // set_proc_name - set the name of proc
-char *
-set_proc_name(struct proc_struct *proc, const char *name)
+char * set_proc_name(struct proc_struct *proc, const char *name)
 {
     memset(proc->name, 0, sizeof(proc->name));
     return memcpy(proc->name, name, PROC_NAME_LEN);
 }
 
 // get_proc_name - get the name of proc
-char *
-get_proc_name(struct proc_struct *proc)
+char * get_proc_name(struct proc_struct *proc)
 {
     static char name[PROC_NAME_LEN + 1];
     memset(name, 0, sizeof(name));
@@ -421,8 +420,7 @@ set_links(struct proc_struct *proc)
 }
 
 // remove_links - clean the relation links of process
-static void
-remove_links(struct proc_struct *proc)
+static void remove_links(struct proc_struct *proc)
 {
     list_del(&(proc->list_link));
     // 把自己的年轻兄弟进程挂到自己的老兄弟进程后面
@@ -443,8 +441,7 @@ remove_links(struct proc_struct *proc)
 }
 
 // get_pid - alloc a unique pid for process
-static int
-get_pid(void)
+static int get_pid(void)
 {
     static_assert(MAX_PID > MAX_PROCESS);
     struct proc_struct *proc;
@@ -489,29 +486,25 @@ get_pid(void)
 // forkret -- the first kernel entry point of a new thread/process
 // NOTE: the addr of forkret is setted in copy_thread function
 //       after switch_to, the current proc will execute here.
-static void
-forkret(void)
+static void forkret(void)
 {
     forkrets(current->tf);
 }
 
 // hash_proc - add proc into proc hash_list
-static void
-hash_proc(struct proc_struct *proc)
+static void hash_proc(struct proc_struct *proc)
 {
     list_add(hash_list + pid_hashfn(proc->pid), &(proc->hash_link));
 }
 
 // unhash_proc - delete proc from proc hash_list
-static void
-unhash_proc(struct proc_struct *proc)
+static void unhash_proc(struct proc_struct *proc)
 {
     list_del(&(proc->hash_link));
 }
 
 // find_proc - find proc frome proc hash_list according to pid
-struct proc_struct *
-find_proc(int pid)
+struct proc_struct * find_proc(int pid)
 {
     if (0 < pid && pid < MAX_PID)
     {
@@ -545,23 +538,21 @@ setup_kstack(struct proc_struct *proc)
 }
 
 // put_kstack - free the memory space of process kernel stack
-static void
-put_kstack(struct proc_struct *proc)
+static void put_kstack(struct proc_struct *proc)
 {
     free_pages(kva2page((void *)(proc->kstack)), KSTACKPAGE);
 }
 
 // setup_pgdir - alloc one page as PDT
-static int
-setup_pgdir(struct mm_struct *mm)
-{
+static int setup_pgdir(struct mm_struct *mm)
+{   // 分配一页作为页目录表(PDT)，并把内核的页表内容复制到新页目录中
     struct Page *page;
     if ((page = alloc_page()) == NULL)
     {
         return -E_NO_MEM;
     }
     pde_t *pgdir = page2kva(page);
-    memcpy(pgdir, boot_pgdir_va, PGSIZE);
+    memcpy(pgdir, boot_pgdir_va, PGSIZE);   // 复制内核页表内容到新页目录
 
     mm->pgdir = pgdir;
     return 0;
@@ -577,17 +568,15 @@ put_pgdir(struct mm_struct *mm)
 
 //lab5 function2 2413671 load_icode
 
-// Header/table bounds are checked before this helper is used. memcpy also
-// permits an embedded ELF whose base or program header table is unaligned.
-static void
-icode_phdr(const unsigned char *binary, const struct elfhdr *elf,
+// 辅助函数：读取 ELF 文件中的程序头表项
+static void icode_phdr(const unsigned char *binary, const struct elfhdr *elf,
            size_t index, struct proghdr *ph)
 {
     memcpy(ph, binary + elf->e_phoff + index * sizeof(*ph), sizeof(*ph));
 }
 
-static uint32_t
-icode_vm_flags(uint32_t flags)
+// 辅助函数：根据 ELF 文件的段标志计算虚拟内存区域的访问权限
+static uint32_t icode_vm_flags(uint32_t flags)
 {
     uint32_t vm_flags = 0;
     if (flags & ELF_PF_R) vm_flags |= VM_READ;
@@ -597,8 +586,8 @@ icode_vm_flags(uint32_t flags)
     return vm_flags;
 }
 
-static int
-icode_map_region(struct mm_struct *mm, uintptr_t start, uintptr_t end,
+// 辅助函数：在进程的地址空间中映射一个虚拟内存区域
+static int icode_map_region(struct mm_struct *mm, uintptr_t start, uintptr_t end,
                  uint32_t vm_flags, uintptr_t first_page)
 {
     int ret = mm_map(mm, start, end - start, vm_flags, NULL);
@@ -625,14 +614,8 @@ icode_map_region(struct mm_struct *mm, uintptr_t start, uintptr_t end,
     return 0;
 }
 
-// Only for a private or retired Lab5 mm (mm_count == 0, boot user roots
-// originally empty). Own all its user tables, including a partially created
-// get_pte chain. Do not use the existing exit_range: its partial-range scan
-// can free a parent while another table still exists, or leak an empty parent.
-// Used for load failure and the last exec reference; public exit teardown
-// still needs its exit_range fix. No shared kernel-root entries are reclaimed.
-static void
-icode_discard_mm(struct mm_struct *mm)
+// 辅助函数：释放用户内存管理结构
+static void icode_discard_mm(struct mm_struct *mm)
 {
     assert(mm_count(mm) == 0);
     if (mm->pgdir != NULL)
@@ -665,29 +648,25 @@ icode_discard_mm(struct mm_struct *mm)
     mm_destroy(mm);
 }
 
-// Contract: current has no mm, is using boot_pgdir, and has a writable kernel
-// trapframe. binary[0,size) must stay kernel-readable and immutable throughout
-// this call; a future do_execve must stage input from the old user mm first.
-// Success publishes one mm reference and a U-mode trapframe, but DOES NOT jump
-// to U mode. Failure leaves current, its trapframe and satp unchanged.
-static int
-load_icode(unsigned char *binary, size_t size)
+// load_icode 负责加载用户程序的 ELF 文件到当前进程的地址空间中，并设置好初始的栈和入口点
+// 检查 ELF 文件的有效性，分配和映射所需的内存区域，并将程序段加载到内存中
+// 如果在加载过程中出现错误，则清理已经分配的资源并返回相应的错误码。
+static int load_icode(unsigned char *binary, size_t size)
 {
-    if (current == NULL || current->mm != NULL || current->tf == NULL ||
-        current->pgdir != boot_pgdir_pa ||
+    // 检查当前进程是否有效
+    if (current == NULL || current->mm != NULL || current->tf == NULL || current->pgdir != boot_pgdir_pa ||
         (read_csr(satp) & SATP64_PPN) != (boot_pgdir_pa >> RISCV_PGSHIFT))
     {
         return -E_INVAL;
     }
-    if (binary == NULL || size < sizeof(struct elfhdr) ||
-        size > ~(uintptr_t)0 - (uintptr_t)binary)
+    if (binary == NULL || size < sizeof(struct elfhdr) || size > ~(uintptr_t)0 - (uintptr_t)binary)
     {
         return -E_INVAL_ELF;
     }
-    struct elfhdr elf;
-    memcpy(&elf, binary, sizeof(elf));
-    // ELF64, little endian, current version, ET_EXEC, EM_RISCV. This lab's
-    // user.ld produces static executables; section headers are not needed.
+
+    struct elfhdr elf;  // 存储 ELF 文件头信息
+    memcpy(&elf, binary, sizeof(elf));  // 复制 ELF 文件头到本地变量 elf 中
+    // 检查 ELF 文件头的有效性，包括魔数、类型、机器类型、版本、程序头表大小和数量等
     if (elf.e_magic != ELF_MAGIC || elf.e_elf[0] != 2 || elf.e_elf[1] != 1 ||
         elf.e_elf[2] != 1 || elf.e_type != 2 || elf.e_machine != 243 ||
         elf.e_version != 1 || elf.e_ehsize != sizeof(elf) ||
@@ -701,35 +680,34 @@ load_icode(unsigned char *binary, size_t size)
     const uintptr_t stack_bottom = USTACKTOP - USTACKSIZE;
     uintptr_t first = stack_bottom;
     bool entry_ok = 0;
-    // Validate all segments before allocating anything. Reject overlapping
-    // byte ranges (ambiguous data/BSS contents), but allow adjacent segments
-    // to share a boundary page, and do not assume phdrs are sorted.
+    // 遍历 ELF 文件的程序头表，检查每个程序段的有效性，并记录第一个需要映射的虚拟地址
     for (size_t i = 0; i < elf.e_phnum; i++)
     {
         struct proghdr ph;
-        icode_phdr(binary, &elf, i, &ph);
-        // PT_INTERP/PT_DYNAMIC require a loader/relocator absent from this lab.
+        icode_phdr(binary, &elf, i, &ph);   // 读取第 i 个程序头表项到 ph 中
+        // 检查程序段类型是否为 PT_LOAD，如果是 PT_DYNAMIC 或 PT_INTERP，则返回错误
         if (ph.p_type == 3 || ph.p_type == 2) return -E_INVAL_ELF;
         if (ph.p_type != ELF_PT_LOAD) continue;
-        if (ph.p_filesz > ph.p_memsz || ph.p_offset > size ||
-            ph.p_filesz > size - ph.p_offset)
+        if (ph.p_filesz > ph.p_memsz || ph.p_offset > size || ph.p_filesz > size - ph.p_offset)
         {
             return -E_INVAL_ELF;
         }
         if (ph.p_memsz == 0) continue;
+        // 检查程序段的虚拟地址、大小和对齐方式是否有效，确保不会与栈区域冲突
         if (ph.p_va < USERBASE || ph.p_va >= stack_bottom ||
             ph.p_memsz > stack_bottom - ph.p_va ||
-            (ph.p_align > 1 &&
-             ((ph.p_align & (ph.p_align - 1)) != 0 ||
+            (ph.p_align > 1 && ((ph.p_align & (ph.p_align - 1)) != 0 ||
               (ph.p_va & (ph.p_align - 1)) != (ph.p_offset & (ph.p_align - 1)))))
         {
             return -E_INVAL_ELF;
         }
+        // 检查程序段是否包含入口点，如果包含则设置 entry_ok 为 true
         uintptr_t end = ph.p_va + ph.p_memsz;
         if ((ph.p_flags & ELF_PF_X) && ph.p_va <= elf.e_entry && elf.e_entry < end)
         {
             entry_ok = 1;
         }
+        // 检查当前程序段是否与之前的程序段有重叠，如果有重叠则返回错误
         for (size_t j = 0; j < i; j++)
         {
             struct proghdr prev;
@@ -740,12 +718,12 @@ load_icode(unsigned char *binary, size_t size)
                 return -E_INVAL_ELF;
             }
         }
+        // 记录第一个需要映射的虚拟地址
         uintptr_t start = ROUNDDOWN(ph.p_va, PGSIZE);
         if (start < first) first = start;
     }
     if (!entry_ok) return -E_INVAL_ELF;
-    // setup_pgdir copies these roots. Reject inherited user tables so that
-    // private failure cleanup can never free shared boot/kernel mappings.
+    // 检查 boot_pgdir_va 中用户地址空间的页表项是否为空，确保没有冲突
     for (size_t i = PDX1(USERBASE); i <= PDX1(USERTOP - 1); i++)
     {
         if (boot_pgdir_va[i] != 0) return -E_INVAL;
@@ -756,15 +734,14 @@ load_icode(unsigned char *binary, size_t size)
     if (mm == NULL) return ret;
     if ((ret = setup_pgdir(mm)) != 0) goto bad_mm;
 
-    // Sweep rounded segment boundaries. Each page is mapped/zeroed once;
-    // shared boundary pages receive the union of their segment permissions.
+    // 遍历所有程序段，将它们映射到用户地址空间中
     for (uintptr_t addr = first; addr < stack_bottom; )
     {
         uintptr_t next = stack_bottom;
         uint32_t flags = 0;
         bool covered = 0;
         for (size_t i = 0; i < elf.e_phnum; i++)
-        {
+        {   // 遍历每个程序头表项，检查其是否覆盖当前地址 addr，如果覆盖则更新 next 和 flags
             struct proghdr ph;
             icode_phdr(binary, &elf, i, &ph);
             if (ph.p_type != ELF_PT_LOAD || ph.p_memsz == 0) continue;
@@ -778,14 +755,14 @@ load_icode(unsigned char *binary, size_t size)
             }
             else if (addr < start && start < next) next = start;
         }
+        // 如果当前地址 addr 没有被任何程序段覆盖，则返回错误
         if (covered && (ret = icode_map_region(mm, addr, next, flags, addr)) != 0)
         {
             goto bad_mm;
         }
         addr = next;
     }
-    // All pages are initially zero, so BSS and page padding stay zero even
-    // when two byte-disjoint segments share one page.
+    // 对于每个程序头表项，加载其内容到对应的虚拟地址空间中
     for (size_t i = 0; i < elf.e_phnum; i++)
     {
         struct proghdr ph;
@@ -798,27 +775,24 @@ load_icode(unsigned char *binary, size_t size)
             if (count > ph.p_filesz - off) count = ph.p_filesz - off;
             struct Page *page = get_page(mm->pgdir, addr, NULL);
             assert(page != NULL);
-            memcpy((char *)page2kva(page) + PGOFF(addr),
-                   binary + ph.p_offset + off, count);
+            memcpy((char *)page2kva(page) + PGOFF(addr), binary + ph.p_offset + off, count);
             off += count;
         }
     }
-    // Keep the lowest page unmapped as the VM_STACK guard expected by
-    // user_mem_check. Eagerly back ALL other 255 pages: no demand stack faults.
-    ret = icode_map_region(mm, stack_bottom, USTACKTOP,
-                          VM_READ | VM_WRITE | VM_STACK, stack_bottom + PGSIZE);
+    // 为用户栈分配内存
+    ret = icode_map_region(mm, stack_bottom, USTACKTOP, VM_READ | VM_WRITE | VM_STACK, stack_bottom + PGSIZE);
     if (ret != 0) goto bad_mm;
 
     struct trapframe tf;
     memset(&tf, 0, sizeof(tf));
-    tf.epc = elf.e_entry;
-    tf.gpr.sp = USTACKTOP & ~(uintptr_t)15;
-    tf.status = (read_csr(sstatus) | SSTATUS_SPIE) & ~(SSTATUS_SPP | SSTATUS_SIE);
+    tf.epc = elf.e_entry;   // 设置程序入口点
+    tf.gpr.sp = USTACKTOP & ~(uintptr_t)15; // 设置栈指针，确保对齐到 16 字节边界
+    tf.status = (read_csr(sstatus) | SSTATUS_SPIE) & ~(SSTATUS_SPP | SSTATUS_SIE);  // 设置状态寄存器
     bool intr_flag;
     local_intr_save(intr_flag);
     {
-        mm_count_inc(mm);
-        current->mm = mm;
+        mm_count_inc(mm);   // 增加 mm 的引用计数，确保在切换页表时不会被释放
+        current->mm = mm;   // 设置当前进程的 mm 为新创建的 mm
         current->pgdir = PADDR(mm->pgdir);
         *current->tf = tf;
         asm volatile("" ::: "memory");
@@ -838,12 +812,8 @@ bad_mm:
 #define EXEC_NAME_MAX 256
 #define EXEC_IMAGE_MAX (4 * 1024 * 1024)
 
-// user_mem_check only checks VMAs, not resident PTEs. Never dereference a user
-// VA here: validate readable U leaves and copy via their kernel direct map.
-// This works with SUM either set or clear, and rejects unmapped/guard pages
-// instead of faulting in the kernel. The caller holds mm_lock while copying.
-static bool
-exec_copy_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
+// 辅助函数：从用户空间复制数据到内核空间，确保源地址和长度合法
+static bool exec_copy_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 {
     uintptr_t addr = (uintptr_t)src;
     if (len > ~(uintptr_t)0 - addr || !user_mem_check(mm, addr, len, 0))
@@ -853,8 +823,7 @@ exec_copy_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
     while (len != 0)
     {
         pte_t *pte = get_pte(mm->pgdir, addr, 0);
-        if (pte == NULL || (*pte & (PTE_V | PTE_U | PTE_R)) !=
-                           (PTE_V | PTE_U | PTE_R))
+        if (pte == NULL || (*pte & (PTE_V | PTE_U | PTE_R)) != (PTE_V | PTE_U | PTE_R))
         {
             return 0;
         }
@@ -868,6 +837,7 @@ exec_copy_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
     return 1;
 }
 
+// do_execve - 执行用户程序：检查参数、保存旧地址空间、加载新程序、切换页表和 trapframe
 int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
 {
     if (current == NULL || current->tf == NULL || name == NULL || len == 0 ||
@@ -877,45 +847,46 @@ int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
     }
     if (len > EXEC_NAME_MAX || size > EXEC_IMAGE_MAX) return -E_TOO_BIG;
     if (size < sizeof(struct elfhdr)) return -E_INVAL_ELF;
-    if (len > ~(uintptr_t)0 - (uintptr_t)name ||
-        size > ~(uintptr_t)0 - (uintptr_t)binary)
+    if (len > ~(uintptr_t)0 - (uintptr_t)name || size > ~(uintptr_t)0 - (uintptr_t)binary)
     {
         return -E_INVAL;
     }
+    
     struct mm_struct *old_mm = current->mm;
     char local_name[EXEC_NAME_MAX + 1];
-    memset(local_name, 0, sizeof(local_name));
+    memset(local_name, 0, sizeof(local_name));  
     struct Page *snapshot = NULL;
     size_t snapshot_pages = 0;
     int ret = -E_INVAL;
-    if (old_mm == NULL)
+    // 当前进程没有用户地址空间，说明是内核线程，直接从用户空间复制 name 和 binary 到内核空间
+    if (old_mm == NULL)    
     {
-        // Embedded ELF and kernel name stay mapped across the page-table switch.
+        // 检查用户空间的 name 和 binary 是否可访问，如果不可访问则返回错误
         if (!user_mem_check(NULL, (uintptr_t)name, len, 0) ||
             !user_mem_check(NULL, (uintptr_t)binary, size, 0)) return ret;
-        memcpy(local_name, name, len);
+        memcpy(local_name, name, len);  // 复制用户空间的 name 到内核空间的 local_name
     }
-    else
+    else    // 当前进程有用户地址空间，需要保存旧地址空间并切换到内核页表
     {
         if (old_mm->pgdir == NULL || mm_count(old_mm) <= 0) return ret;
-        lock_mm(old_mm);
+        lock_mm(old_mm);    // 加锁以防止在复制用户空间时旧地址空间被修改
         if (!exec_copy_user(old_mm, local_name, name, len) ||
             !user_mem_check(old_mm, (uintptr_t)binary, size, 0)) goto bad_input;
-        // Use exact page allocation, not kmalloc's large-block order rounding.
+        // 保存旧地址空间的快照，以便在需要时恢复
         snapshot_pages = ROUNDUP(size, PGSIZE) / PGSIZE;
         snapshot = alloc_pages(snapshot_pages);
-        if (snapshot == NULL)
+        if (snapshot == NULL)   // 分配快照内存失败，返回错误
         {
             ret = -E_NO_MEM;
             goto bad_input;
         }
         if (!exec_copy_user(old_mm, page2kva(snapshot), binary, size)) goto bad_input;
-        binary = page2kva(snapshot);
+        binary = page2kva(snapshot);    // 将 binary 指向快照内存
         unlock_mm(old_mm);
-
+        
         bool intr_flag, release_mm;
         local_intr_save(intr_flag);
-        {
+        {   // 切换到内核页表
             lsatp(boot_pgdir_pa);
             flush_tlb();
             current->pgdir = boot_pgdir_pa;
@@ -926,15 +897,12 @@ int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
         if (release_mm) icode_discard_mm(old_mm);
     }
 
-    ret = load_icode(binary, size);
+    ret = load_icode(binary, size); // 加载新程序到当前进程的地址空间中
     if (snapshot != NULL) free_pages(snapshot, snapshot_pages);
-    if (ret != 0)
+    if (ret != 0)   // 如果加载新程序失败，则恢复旧地址空间并返回错误
     {
         if (old_mm != NULL)
         {
-            // The old mapping is gone: never return to its saved user PC.
-            // Module four must make do_exit non-returning; keep a hard stop
-            // even if its implementation unexpectedly returns.
             do_exit(ret);
             panic("do_execve: do_exit returned after image loss.\n");
         }
@@ -954,19 +922,18 @@ bad_input:
 static bool wait_store_exit_code(struct mm_struct *mm, int *store, int code)
 {
     uintptr_t addr = (uintptr_t)store;
-    if (sizeof(code) > ~(uintptr_t)0 - addr ||
-        !user_mem_check(mm, addr, sizeof(code), 1)) return 0;
+    if (sizeof(code) > ~(uintptr_t)0 - addr || !user_mem_check(mm, addr, sizeof(code), 1)) return 0;
     if (mm == NULL)
     {
-        // Trusted kernel caller: user_mem_check enforces KERN_ACCESS. The
-        // direct-map kernel region uses the shared boot mapping, not U leaves.
+        // 如果是内核空间，则直接将退出码存储到内核空间的 store 中
         memcpy(store, &code, sizeof(code));
         return 1;
     }
+    // 如果是用户空间，则需要将退出码拷贝到用户空间
     void *dest[2];
     size_t lengths[2], parts = 0, left = sizeof(code);
     while (left != 0)
-    {
+    {   // 遍历用户空间的页表，找到对应的物理页并计算每页的拷贝长度
         pte_t *pte = get_pte(mm->pgdir, addr, 0);
         uint32_t required = PTE_V | PTE_U | PTE_R | PTE_W;
         if (pte == NULL || (*pte & required) != required) return 0;
@@ -980,7 +947,7 @@ static bool wait_store_exit_code(struct mm_struct *mm, int *store, int code)
     }
     const char *src = (const char *)&code;
     for (size_t i = 0; i < parts; i++)
-    {
+    {   
         memcpy(dest[i], src, lengths[i]);
         src += lengths[i];
     }
@@ -999,8 +966,7 @@ int do_wait(int pid, int *code_store)
         {
             bool protected = current == idleproc || current == initproc;
             local_intr_restore(intr_flag);
-            // Module four must reject killing idle/init. Never send either
-            // protected process into do_exit if its flag is nevertheless set.
+            // 如果当前进程是 idleproc 或 initproc，则不能被杀死
             if (protected) return -E_KILLED;
             do_exit(-E_KILLED);
             panic("do_wait: do_exit returned for a killed waiter.\n");
@@ -1164,6 +1130,7 @@ int do_kill(int pid)
     kernel_execve(name, binary, (size_t)(size));         \
 })
 
+// 将对应用户程序的 ELF 文件的起始地址和大小传递给 kernel_execve 函数
 #define KERNEL_EXECVE(x) ({                                    \
     extern unsigned char _binary_obj___user_##x##_out_start[], \
         _binary_obj___user_##x##_out_size[];                   \
@@ -1180,14 +1147,16 @@ int do_kill(int pid)
 
 
 //lab5 function2 2413671 kernel_execve and user_main
-static int
-kernel_execve(const char *name, unsigned char *binary, size_t size)
+// kernel_execve - 内核态执行用户程序：加载 ELF 文件、设置 trapframe、切换页表
+static int kernel_execve(const char *name, unsigned char *binary, size_t size)
 {
     if (current == NULL || current->mm != NULL || name == NULL) return -E_INVAL;
-    // Internal caller supplies a kernel string; do_execve bounds/checks input.
+    // 检查 ELF 文件的大小是否超过限制
     size_t len = strnlen(name, EXEC_NAME_MAX + 1);
-    int ret = do_execve(name, len, binary, size);
+    int ret = do_execve(name, len, binary, size);   // 调用 do_execve 加载用户程序
     if (ret != 0) return ret;
+
+    // 检查当前进程的内存管理结构和页目录是否正确设置，以及 trapframe 的状态是否符合预期
     assert(current->mm != NULL && mm_count(current->mm) > 0);
     assert(current->pgdir == PADDR(current->mm->pgdir));
     assert((read_csr(satp) & SATP64_MODE) == ((uintptr_t)SATP_MODE_SV39 << 60));
@@ -1195,13 +1164,13 @@ kernel_execve(const char *name, unsigned char *binary, size_t size)
     assert((current->tf->status & (SSTATUS_SPP | SSTATUS_SIE)) == 0);
     assert(current->tf->status & SSTATUS_SPIE);
     assert((current->tf->gpr.sp & 15) == 0);
-    intr_disable();
-    forkrets(current->tf);
+    intr_disable();     // 禁用中断，防止在切换到用户态之前被打断
+    forkrets(current->tf);  // 调用 forkrets 设置 trapframe，准备返回用户态执行用户程序
     panic("kernel_execve: forkrets returned.\n");
 }
 
-static int
-user_main(void *arg)
+// 选择要执行的用户程序，调用 kernel_execve 加载并执行用户程序
+static int user_main(void *arg)
 {
     (void)arg;
 #ifdef TEST
@@ -1211,6 +1180,3 @@ user_main(void *arg)
 #endif
     panic("user_main: kernel_execve failed: %d.\n", ret);
 }
-
-
-
