@@ -271,5 +271,3 @@ static void cow_check_**(void);    // 内核态自检函数
 运行make grade测试。如图，所有用户程序全部通过，验证了修改后原有程序的正确性。
 
 ![cow grade](./images/cow2.png)
-
-**注：git log记录了新增COW机制前的commit，如有需要可以回退版本代码。**

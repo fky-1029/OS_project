@@ -397,18 +397,18 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
 {
     assert(start % PGSIZE == 0 && end % PGSIZE == 0);
-    assert(USER_ACCESS(start, end));
+    assert(USER_ACCESS(start, end));    // 确保 start 和 end 在用户空间地址范围内
 
     do
-    {
+    {   // 遍历 [start, end) 区间的每个页，获取 from 页表中对应的 pte
         pte_t *ptep = get_pte(from, start, 0);
         if (ptep == NULL)
-        {
+        {   // 如果 from 页表中对应的 pte 不存在，说明该页未映射，直接跳过
             start = ROUNDDOWN(start + PTSIZE, PTSIZE);
             continue;
         }
-        if (*ptep & PTE_V)
-        {
+        if (*ptep & PTE_V)  // 如果 from 页表中对应的 pte 有效，说明该页已映射，需要处理
+        {   // 获取该页的权限和对应的 Page 结构体
             uint32_t perm = *ptep & PTE_USER;
             struct Page *page = pte2page(*ptep);
             assert(page != NULL);
@@ -432,7 +432,7 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
                 }
             }
             else
-            {
+            {   // 如果不是共享页表项，需要为 to 页表分配新页并复制内容
                 struct Page *npage = alloc_page();
                 if (npage == NULL)
                 {
