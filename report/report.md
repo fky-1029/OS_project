@@ -368,6 +368,14 @@ static int load_icode(unsigned char *binary, size_t size);
 | `load_icode` | 检查 ELF、创建 VMA 和页映射、复制内容、清零 BSS、建立栈、填写 trapframe，最后安装新 mm。 |
 | `do_wait` | 选择子进程，等待或回收；先安全写退出码，再摘链和释放资源。无匹配子进程返回 `-E_BAD_PROC`，成功返回 0。 |
 
+#### 模块二在当前整合版中的运行截图
+
+以下是 `lab5` 提交 `e2d84bf` 在 Ubuntu 中用 QEMU 4.1.1 运行后，对原始输出日志的回看截图。`build-hello` 和 `build-forktest` 分别选择对应用户程序；两次运行均正常退出，QEMU 退出码为 0。
+
+![当前整合版运行 hello，完成用户程序装载和退出回收](./images/module2-current-hello.png)
+
+![当前整合版运行 forktest，完成子进程创建和等待回收](./images/module2-current-forktest.png)
+
 #### 提示词与实现迭代过程
 
 模块按四个阶段推进，分为只读检查、装载实现、exec 与启动、do_wait四个部分的提示词。本部分内容较长，具体见prompt.md：
