@@ -78,6 +78,72 @@
 ## 四、实验内容与实现
 
 
+### 代码迁移
+
+**负责人：** 2413406-黄婉文
+
+本实验在lab2/lab3/lab4的代码基础上完成，需要用此前设计的提示词生成相应实验代码并填到注释的对应位置，确保代码能够正确编译。另外原来的 RESTORE_ALL 宏仅能用于纯内核、无用户态的系统，需要修改扩充为支持用户态/内核态双向异常返回的完整版上下文恢复宏。
+
+**需要实现/修改的主要函数：**
+
+```c
+// kern/mm/default_pmm.c
+static void default_init(void);
+static void default_init_memmap(struct Page *base, size_t n);
+static struct Page *default_alloc_pages(size_t n);
+static void default_free_pages(struct Page *base, size_t n);
+static size_t default_nr_free_pages(void);
+
+// kern/mm/pmm.c
+static void page_init(void);
+static void page_mapping_invalidate(pde_t *pgdir, uintptr_t la, bool table_entries_may_have_changed);
+static void page_mapping_put(struct Page *page);
+int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm);
+void page_remove(pde_t *pgdir, uintptr_t la);
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share);
+
+// kern/mm/vmm.c
+int dup_mmap(struct mm_struct *to, struct mm_struct *from);
+
+// kern/trap/trapentry.S
+RESTORE_ALL
+void __alltraps(void);
+
+// kern/trap/trap.c
+void interrupt_handler(struct trapframe *tf);
+void exception_handler(struct trapframe *tf);
+
+// kern/syscall/syscall.c
+void syscall(void);
+static int sys_*(uint64_t arg[]);   // lab5的内核处理函数
+
+// kern/process/proc.c
+static int init_main(void *arg);
+static struct proc_struct *alloc_proc(void);
+static void copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf);
+static int copy_mm(uint32_t clone_flags, struct proc_struct *proc);
+int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf);
+int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags);
+void proc_init(void);
+void cpu_idle(void);
+void proc_run(struct proc_struct *proc);
+int do_exit(int error_code);
+int do_wait(int pid, int *code_store);
+int do_execve(const char *name, size_t len, unsigned char *binary, size_t size);
+static int load_icode(unsigned char *binary, size_t size);
+static int kernel_execve(const char *name, unsigned char *binary, size_t size);
+static int user_main(void *arg);
+int do_yield(void);
+int do_kill(int pid);
+
+// kern/schedule/sched.c
+void schedule(void);
+
+// kern/process/switch.S
+void switch_to(struct context *from, struct context *to);
+```
+
+
 ### 功能模块一：调度器框架准备、代码更新与理解
 
 **负责人：** [学号-姓名]
