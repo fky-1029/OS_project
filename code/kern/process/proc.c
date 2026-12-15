@@ -1231,7 +1231,7 @@ static int user_main(void *arg)
 #ifdef TEST
     int ret = KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
 #else
-    int ret = KERNEL_EXECVE(cow_test);
+    int ret = KERNEL_EXECVE(exit);
 #endif
     panic("user_main: kernel_execve failed: %d.\n", ret);
 }
