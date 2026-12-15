@@ -8,8 +8,6 @@
 #include <riscv.h>
 #include <kmalloc.h>
 
-volatile unsigned int pgfault_num = 0;
-
 /*
   vmm design include two parts: mm_struct (mm) & vma_struct (vma)
   mm is the memory manager for the set of continuous virtual memory
@@ -169,7 +167,6 @@ void mm_destroy(struct mm_struct *mm)
     mm = NULL;
 }
 
-// 在 mm_struct 中查找指定地址 addr 所在的 vma，如果找到则返回该 vma，否则返回 NULL
 int mm_map(struct mm_struct *mm, uintptr_t addr, size_t len, uint32_t vm_flags,
            struct vma_struct **vma_store)
 {
@@ -205,84 +202,7 @@ out:
     return ret;
 }
 
-//lab5 function3 2413396
-
-// dup_mmap - 按 vma 粒度把 from 的所有虚拟内存区复制到 to，并逐页复制内容建立新映射
-int dup_mmap(struct mm_struct *to, struct mm_struct *from)
-{
-    assert(to != NULL && from != NULL);
-    list_entry_t *list = &(from->mmap_list), *le = list;    
-    // 遍历 from 的 vma 链表，从后向前复制每个 vma 到 to
-    while ((le = list_prev(le)) != list)
-    {
-        struct vma_struct *vma = le2vma(le, list_link);
-        // 为 to 创建一个新的 vma，并复制 from 的 vma 的起始地址、结束地址和标志
-        struct vma_struct *nvma = vma_create(vma->vm_start, vma->vm_end, vma->vm_flags);
-        if (nvma == NULL)
-        {
-            return -E_NO_MEM;
-        }
-        insert_vma_struct(to, nvma);    // 将新 vma 插入 to 的 vma 链表中
-        // COW：可写页在父子双方清 W、设 COW；只读页直接共享
-        if (copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, 1) != 0)
-        {
-            return -E_NO_MEM;
-        }
-    }
-    return 0;
-}
-
-// do_pgfault - 处理 COW 写缺页：ref==1 恢复写权限，ref>1 复制新页
-int do_pgfault(struct mm_struct *mm, uint32_t cause, uintptr_t addr)
-{
-    (void)cause;
-    pgfault_num++;
-
-    if (mm == NULL)
-    {
-        return -E_INVAL;
-    }
-    struct vma_struct *vma = find_vma(mm, addr);
-    if (vma == NULL || !(vma->vm_flags & VM_WRITE))
-    {
-        return -E_INVAL;
-    }
-
-    pte_t *ptep = get_pte(mm->pgdir, addr, 0);
-    if (ptep == NULL || !(*ptep & PTE_V) || !(*ptep & PTE_U))
-    {
-        return -E_INVAL;
-    }
-    if (!(*ptep & PTE_COW))
-    {
-        return -E_INVAL;
-    }
-
-    struct Page *page = pte2page(*ptep);
-    if (page_ref(page) == 1)
-    {
-        *ptep = (*ptep & ~PTE_COW) | PTE_W;
-        tlb_invalidate(mm->pgdir, addr);
-        return 0;
-    }
-
-    struct Page *npage = alloc_page();
-    if (npage == NULL)
-    {
-        return -E_NO_MEM;
-    }
-    memcpy(page2kva(npage), page2kva(page), PGSIZE);
-
-    uint32_t perm = (*ptep & PTE_USER & ~PTE_COW) | PTE_W;
-    if (page_insert(mm->pgdir, npage, addr, perm) != 0)
-    {
-        free_page(npage);
-        return -E_NO_MEM;
-    }
-    tlb_invalidate(mm->pgdir, addr);
-    return 0;
-}
-
+//lab5  请补充你在lab5中的代码
 
 void exit_mmap(struct mm_struct *mm)
 {
@@ -329,7 +249,8 @@ void vmm_init(void)
 }
 
 // check_vmm - check correctness of vmm
-static void check_vmm(void)
+static void
+check_vmm(void)
 {
     // size_t nr_free_pages_store = nr_free_pages();
 
@@ -405,8 +326,6 @@ check_vma_struct(void)
 
     cprintf("check_vma_struct() succeeded!\n");
 }
-
-// 辅助函数：检查用户空间的内存访问权限
 bool user_mem_check(struct mm_struct *mm, uintptr_t addr, size_t len, bool write)
 {
     if (mm != NULL)

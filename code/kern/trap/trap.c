@@ -15,6 +15,7 @@
 #include <sched.h>
 #include <sync.h>
 #include <sbi.h>
+#include <proc.h>
 
 #define TICK_NUM 100
 
@@ -49,7 +50,6 @@ bool trap_in_kernel(struct trapframe *tf)
 void print_trapframe(struct trapframe *tf)
 {
     cprintf("trapframe at %p\n", tf);
-    // cprintf("trapframe at 0x%x\n", tf);
     print_regs(&tf->gpr);
     cprintf("  status   0x%08x\n", tf->status);
     cprintf("  epc      0x%08x\n", tf->epc);
@@ -95,94 +95,12 @@ void print_regs(struct pushregs *gpr)
 
 extern struct mm_struct *check_mm_struct;
 
-//lab3 请补充你在lab3中的代码
-#define SHUTDOWN_AFTER 10
-static int print_ticks_count = 0;
+//lab6 function1-2 YOUR CODE update interrupt_handler
 
-// interrupt_handler - 按 cause 处理各类中断，时钟中断负责推进 ticks 并触发计时输出
-void interrupt_handler(struct trapframe *tf)
-{
-    intptr_t cause = (tf->cause << 1) >> 1;
-    switch (cause)
-    {
-        case IRQ_U_SOFT:
-            cprintf("User software interrupt\n");
-            break;
-        case IRQ_S_SOFT:
-            cprintf("Supervisor software interrupt\n");
-            break;
-        case IRQ_H_SOFT:
-            cprintf("Hypervisor software interrupt\n");
-            break;
-        case IRQ_M_SOFT:
-            cprintf("Machine software interrupt\n");
-            break;
-        case IRQ_U_TIMER:
-            cprintf("User timer interrupt\n");
-            break;
-        case IRQ_S_TIMER:
-            clock_set_next_event();
-            // 让出 CPU 给其他进程运行
-            if (current != NULL)
-            {
-                current->need_resched = 1;
-            }
-            if (++ticks % TICK_NUM == 0)
-            {
-                print_ticks();
-                if (++print_ticks_count >= SHUTDOWN_AFTER)
-                {
-                    sbi_shutdown();
-                }
-            }
-            break;
-        case IRQ_H_TIMER:
-            cprintf("Hypervisor timer interrupt\n");
-            break;
-        case IRQ_M_TIMER:
-            cprintf("Machine timer interrupt\n");
-            break;
-        default:
-            cprintf("Unknown interrupt: cause %d\n", (int)cause);
-            print_trapframe(tf);
-            break;
-    }
-}
+void kernel_execve_ret(struct trapframe *tf, uintptr_t kstacktop);
 
-// exception_handler - 处理同步异常；用户 ecall 先前移 epc，再交给 syscall 分发
-void exception_handler(struct trapframe *tf)
-{
-    switch (tf->cause)
-    {
-        case CAUSE_USER_ECALL:
-            tf->epc += 4;
-            syscall();
-            break;
-        case CAUSE_STORE_PAGE_FAULT:
-            if (current == NULL || current->mm == NULL ||
-                do_pgfault(current->mm, tf->cause, tf->tval) != 0)
-            {
-                do_exit(-E_KILLED);
-            }
-            break;
-        case CAUSE_LOAD_PAGE_FAULT:
-            do_exit(-E_KILLED);
-            break;
-        case CAUSE_ILLEGAL_INSTRUCTION:
-            cprintf("Illegal instruction at 0x%08x\n", tf->epc);
-            tf->epc += ((*(uint16_t *)tf->epc) & 0x3) == 0x3 ? 4 : 2;
-            break;
-        case CAUSE_BREAKPOINT:
-            cprintf("Breakpoint at 0x%08x\n", tf->epc);
-            tf->epc += ((*(uint16_t *)tf->epc) & 0x3) == 0x3 ? 4 : 2;
-            break;
-        default:
-            print_trapframe(tf);
-            break;
-    }
-}
 
-//lab5 function1 2413406 update exception_handler
+//lab5 请补充你在lab5中的代码
 
 
 static inline void trap_dispatch(struct trapframe *tf)
