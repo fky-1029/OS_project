@@ -465,20 +465,11 @@ int another_function(int arg);
 
 
 
-### Challenge 1：[Challenge标题]
+### Challenge 1：实现其他基本调度算法
 
-**负责人：** [学号-姓名]
+**负责人：** 2413406-黄婉文
 
-[按照Challenge的具体要求进行解答]
-
----
-
-
-### Challenge 2：[Challenge标题]
-
-**负责人：** [学号-姓名]
-
-[按照Challenge的具体要求进行解答]
+该部分内容较长，为保证阅读体验独立为单独报告，详见challenge1.md。
 
 ---
 

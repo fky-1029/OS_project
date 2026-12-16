@@ -226,9 +226,6 @@ int dup_mmap(struct mm_struct *to, struct mm_struct *from)
         {
             return -E_NO_MEM;
         }
-        {
-            return -E_NO_MEM;
-        }
     }
     return 0;
 }

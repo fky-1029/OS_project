@@ -172,6 +172,8 @@ static struct proc_struct * alloc_proc(void)
         skew_heap_init(&(proc->lab6_run_pool));
         proc->lab6_stride = 0;
         proc->lab6_priority = 0;
+        proc->sched_burst = 0;      // Challenge 1: 初始化 SJF 预计服务时间
+        proc->sched_remaining = 0;  // Challenge 1: 初始化 SRTF 剩余服务时间
     }
     return proc;
 }

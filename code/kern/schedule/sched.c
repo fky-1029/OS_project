@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <default_sched.h>
+#include <sched_challenge_test.h>   // Challenge 1: 测试用例入口
 
 // the list of timer
 static list_entry_t timer_list;
@@ -52,6 +53,8 @@ void sched_init(void)
 {
     list_init(&timer_list);
 
+    // 选择调度类，默认 default_sched_class，可切换为 stride_sched_class
+    // Challenge 1: &fifo_sched_class、&sjf_sched_class 或 &srtf_sched_class
     sched_class = &default_sched_class;
 
     rq = &__rq;
@@ -59,6 +62,9 @@ void sched_init(void)
     sched_class->init(rq);
 
     cprintf("sched class: %s\n", sched_class->name);
+
+    // Challenge 1: 对当前调度类运行共享测试用例并输出指标
+    // sched_challenge_test(sched_class);
 }
 
 void wakeup_proc(struct proc_struct *proc)
