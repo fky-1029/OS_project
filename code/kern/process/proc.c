@@ -141,9 +141,9 @@ init_main(void *arg)
     }
 }
 
-// alloc_proc - 分配 PCB 并置为安全空白状态，不分配内核栈或 PID，也不挂接链表
+// alloc_proc - 分配 PCB 并置为安全空白状态
 //lab5 function2 2413671 update alloc_proc
-//lab6 function1-1 YOUR CODE update alloc_proc (lab6 update not applied yet)
+//lab6 function1-1 2413406 update alloc_proc
 static struct proc_struct * alloc_proc(void)
 {
     struct proc_struct *proc = kmalloc(sizeof(struct proc_struct));
@@ -163,9 +163,15 @@ static struct proc_struct * alloc_proc(void)
         memset(proc->name, 0, sizeof(proc->name));
         list_init(&(proc->list_link));
         list_init(&(proc->hash_link));
-        proc->exit_code = 0;    // 新增退出码
-        proc->wait_state = 0;   // 新增等待状态
-        proc->cptr = proc->yptr = proc->optr = NULL;    // 新增父子/兄弟关系指针
+        proc->exit_code = 0;    // lab5新增退出码
+        proc->wait_state = 0;   // lab5新增等待状态
+        proc->cptr = proc->yptr = proc->optr = NULL;    // lab5新增父子/兄弟关系指针
+        proc->rq = NULL;
+        list_init(&(proc->run_link));
+        proc->time_slice = 0;
+        skew_heap_init(&(proc->lab6_run_pool));
+        proc->lab6_stride = 0;
+        proc->lab6_priority = 0;
     }
     return proc;
 }

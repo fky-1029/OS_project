@@ -14,7 +14,7 @@
 
 | 成员 | 负责的练习/模块 |
 |------|----------------|
-| 2413406-黄婉文 | [练习或模块名称] |
+| 2413406-黄婉文 | 代码迁移，功能模块一，challenge 1 |
 | 2413396-范珂祎 | [练习或模块名称] |
 | 2413671-吕旭婧 | [练习或模块名称] |
 
@@ -22,7 +22,7 @@
 
 | 成员 | 负责的报告部分 |
 |------|----------------|
-| 2413406-黄婉文 | [练习或模块名称] |
+| 2413406-黄婉文 | 模块一，challenge 1 |
 | 2413396-范珂祎 | [练习或模块名称] |
 | 2413671-吕旭婧 | [练习或模块名称] |
 
@@ -47,7 +47,7 @@
 | 成员 | AI 编程工具 | 底层模型 | 备注 |
 |------|------------|---------|------|
 | 2413406-黄婉文 | DeepSeek Harness | DeepSeek-Flash | |
-| 2413396-范珂祎 |Claude Code（终端 Agent） | Claude Fable 5 | |
+| 2413396-范珂祎 | Claude Code（终端 Agent） | Claude Fable 5 | |
 | 2413671-吕旭婧 | Codex 应用 | GPT-6 | |
 
 **说明：**
@@ -150,24 +150,24 @@ void switch_to(struct context *from, struct context *to);
 
 ### 功能模块一：调度器框架准备、代码更新与理解
 
-**负责人：** [学号-姓名]
+**负责人：** 2413406-黄婉文
 
 #### 模块功能描述
+
+本模块将任务一更新 alloc_proc 和任务二更新 interrupt_handler 合在同一份提示词中实现。
 
 **需要实现/修改的函数：**
 
 ```c
-// 列出本模块涉及的所有函数签名
-void example_function(void);
-int another_function(int arg);
+static struct proc_struct *alloc_proc(void);
+void interrupt_handler(struct trapframe *tf);
 ```
 
 **功能说明：**
 
-[简要描述该模块的功能，包括：
-- 该模块在整个系统中的作用
-- 需要处理的主要场景
-- 与其他模块的交互关系]
+本模块是 Lab6 调度器框架的前期准备与接入部分，alloc_proc() 在 Lab5 的基础上补充初始化 rq、run_link、time_slice、lab6_run_pool、lab6_stride、lab6_priority 等调度字段，使新建进程在进入调度框架前具有确定的初始状态。interrupt_handler() 在时钟中断的 IRQ_S_TIMER 分支中保留重新设置时钟事件、更新 ticks 和周期输出等原有逻辑，并在 current 有效时调用 sched_class_proc_tick(current)，由当前调度类处理时间片和 need_resched。
+
+进程创建路径通过 alloc_proc() 获得可安全入队的 PCB，sched_class_proc_tick() 将时钟节拍转交给当前 sched_class 的 proc_tick，之后由 trap 返回路径根据 need_resched 调用 schedule() 完成切换。中断处理只负责分发节拍，不直接操作运行队列，保证后续能够替换 RR 或 Stride 等调度类。
 
 #### 最终提示词
 
@@ -175,53 +175,135 @@ int another_function(int arg);
 
 ````markdown
 
-[按照提示词模板，给出具体的提示词]
+[PROMPT]
+**任务**：修改 `code/kern/process/proc.c` 和 `code/kern/trap/trap.c`，完成 Lab6 功能模块一中的两处代码更新：
+- 在 `code/kern/process/proc.c` 的 `alloc_proc()` 中，补充 Lab6 新增的调度相关字段初始化；
+- 在 `code/kern/trap/trap.c` 的 `interrupt_handler()` 中，将 `IRQ_S_TIMER` 时钟中断的处理接入调度框架，通过 `sched_class_proc_tick()` 把时钟节拍交给当前调度类处理。
+完成后新创建的进程在进入调度框架前应拥有完整、确定的初始调度状态；时钟中断能够驱动当前调度类消耗时间片，并在时间片耗尽时设置重新调度标记。中断处理函数本身不判断具体调度策略，也不负责实现 RR 或 Stride。
+
+**操作要求**：你必须在项目中修改实际文件，而不是仅展示代码。只修改上述两个函数中需要更新的逻辑：
+- `alloc_proc()`：保留现有 Lab5 的字段初始化，只在其基础上补充 Lab6 新增字段的初始化。
+- `interrupt_handler()`：只更新 `IRQ_S_TIMER` 分支，保留 `clock_set_next_event()`、`ticks` 计数、`print_ticks()` 以及达到 `SHUTDOWN_AFTER` 后关机的现有逻辑；其他中断原因分支和默认处理保持不变。
+保留文件中的现有代码、注释和 `lab6` 标记；不要修改 `proc.h`、`sched.h`、`sched.c`、`default_sched.c`、`default_sched_stride.c` 等文件；不要实现或修改调度算法；不要引入与本次更新无关的功能。
+
+**输出要求**：直接进行文件操作。使用下面 [RELY]、[GUARANTEE]、[SPECIFICATION] 中的信息；以工程真实代码为准，不要凭记忆臆造宏名、结构体字段、函数签名或已有逻辑。修改后的源文件应能通过编译阶段；本任务不负责补全 `default_sched_class`，如果链接阶段因为 RR/Stride 调度类尚未实现而出现未定义符号，不要为了链接通过而实现或修改调度类。
+
+**模块对外接口要求**：
+- `alloc_proc()`：返回完成 Lab5 已有字段和 Lab6 新增调度字段初始化的 PCB；`kmalloc()` 失败时返回 `NULL`。
+- `interrupt_handler()`：对 `IRQ_S_TIMER` 的处理保持时钟事件持续触发，并通过当前调度类完成对当前进程的节拍处理；其他中断处理行为不变。
+
+[RELY]
+// 文件与函数位置
+code/kern/process/proc.c：static struct proc_struct *alloc_proc(void)，位于 //lab6 function1-1 标记处
+code/kern/trap/trap.c：void interrupt_handler(struct trapframe *tf)，位于 //lab6 function1-2 标记处
+
+// 关键宏与常量
+PROC_UNINIT、PROC_RUNNABLE、PROC_SLEEPING、PROC_ZOMBIE
+IRQ_S_TIMER
+TICK_NUM、SHUTDOWN_AFTER
+current、idleproc、initproc
+
+// 关键数据结构
+struct proc_struct：
+- Lab5 已有字段：state、pid、runs、kstack、need_resched、parent、mm、context、tf、pgdir、flags、name、list_link、hash_link、exit_code、wait_state、cptr/yptr/optr
+- Lab6 新增字段：struct run_queue *rq、list_entry_t run_link、int time_slice、skew_heap_entry_t lab6_run_pool、uint32_t lab6_stride、uint32_t lab6_priority
+struct run_queue：run_list、proc_num、max_time_slice、lab6_run_pool
+struct trapframe：gpr、status、epc、tval、cause；interrupt_handler 使用 tf->cause
+list_entry_t、skew_heap_entry_t
+
+// 可调用的已有接口/符号
+进程与内存：kmalloc()、memset()、list_init()、skew_heap_init()
+调度框架：sched_class_proc_tick(struct proc_struct *proc)（声明于 kern/schedule/sched.h；内部将节拍转交给当前 sched_class 的 proc_tick）
+时钟与中断：clock_set_next_event()、ticks、print_ticks()、sbi_shutdown()、print_trapframe()、cprintf()
+已有的 lab6_set_priority() 不在本任务修改范围
+错误码：-E_NO_MEM 等，以工程 libs/error.h 为准
+
+[GUARANTEE]
+必须实现或修改的接口：
+```c
+static struct proc_struct *alloc_proc(void);
+void interrupt_handler(struct trapframe *tf);
+```
+
+你可以根据需要添加：
+- 本任务原则上不需要新增接口；如确需辅助函数或内部变量，应设为 static，仅在本模块内部使用，不得改变现有公开接口。
+- 不得修改结构体定义、调度框架接口及其他模块的代码。
+
+[SPECIFICATION]
+
+## alloc_proc
+
+**Pre-Condition**：
+- 系统已经完成必要的基础初始化，可以分配内核内存。
+- 函数用于为一个新进程分配并初始化 PCB，当前文件中的实现已经完成 Lab5 字段的初始化。
+
+**Post-Condition**：
+- 成功时返回一个 PCB，其 Lab5 字段保持原有初始化结果，Lab6 新增的所有调度字段也都处于确定的初始状态。
+- 失败时返回 NULL，不修改任何全局状态。
+- 返回的 PCB 尚未加入运行队列，也不拥有 PID 和内核栈。
+
+**Requirements**：
+- 不得删除或减少 Lab5 已有字段的初始化，不能留下部分字段未初始化。
+- 不得在 alloc_proc() 中分配内核栈、分配 PID 或把进程加入运行队列。
+- 新增字段必须全部初始化，供后续 enqueue、dequeue、pick_next 和 proc_tick 安全使用。
+- 不调用 RR/Stride 的具体调度函数。
+
+## interrupt_handler
+
+**Pre-Condition**：
+- `tf` 指向有效的 trapframe，`tf->cause` 已设置为本次中断原因。
+- 时钟中断到来时，调度框架已经完成初始化，当前调度类可用；`current` 可能为 NULL。
+- 本函数只处理中断，不负责实现具体调度策略。
+
+**Post-Condition**：
+- 除 `IRQ_S_TIMER` 外的各中断原因，处理行为与现有代码一致。
+- `IRQ_S_TIMER` 分支重新设置下一次时钟事件，并保持现有 ticks 计数、周期性打印和达到 `SHUTDOWN_AFTER` 后关机的逻辑。
+- 在 `current` 有效时，通过 `sched_class_proc_tick(current)` 将当前时钟节拍交给当前调度类，由调度类更新当前进程的时间片并在时间片耗尽时设置重新调度标记。
+- 不在中断处理函数中直接选择下一个进程或调用 `schedule()`。
+
+**Requirements**：
+- 不得保留“直接设置 `current->need_resched`”作为 `sched_class_proc_tick()` 的替代方案；应通过调度类接口完成节拍处理。
+- 不得在中断处理函数中写死 RR 或 Stride 的逻辑，也不得直接操作运行队列。
+- 不修改其他中断原因的现有处理逻辑。
+- 不直接调用 `schedule()`；调度点仍由 trap 返回路径根据 `need_resched` 处理。
 
 ````
 
 #### 实现迭代过程
 
-本模块的实现经历了 [N] 次迭代，过程如下：
+本模块代码通过初始提示词编写完成，未经过迭代，具体测试与调试需要等后续模块完成进行。
 
----
+#### 任务三：理解调度器框架的实现
 
-##### 第一次迭代
+1. 调度类结构体分析：解释 struct sched_class 中每个函数指针的作用和调用时机，并分析为什么需要使用函数指针组织这些调度接口，而不是直接实现固定的调度函数。
 
-如果设计的prompt生成代码后出现问题：
+答：struct sched_class 是调度策略的接口结构体，其中 name 用于标识调度类；init(rq) 用于初始化运行队列的内部结构，在 sched_init() 绑定调度类后调用；enqueue(rq, proc) 用于将进程加入运行队列，例如进程被 wakeup_proc() 唤醒时（或 schedule() 把仍可运行的当前进程重新放回队列时；dequeue(rq, proc) 在 schedule() 选出下一进程后把它从运行队列移除；pick_next(rq) 会根据具体的调度算法在 schedule() 中选择下一进程；proc_tick(rq, proc) 在时钟中断时被调用，用来消耗时间片，并在时间片耗尽后设置 need_resched。
+使用函数指针可以把进程调度和切换的框架逻辑与进程选择和队列维护的策略逻辑解耦：框架只调用统一接口，增加或替换算法时只需提供另一组函数和 sched_class 实例，不必修改进程唤醒、时钟中断分发和上下文切换代码，便于扩展、对比和单独测试。
 
-**遇到的问题：**
-- 问题1：问题描述、错误信息和原因分析
-- 问题2：问题描述、错误信息和原因分析
+2. 运行队列结构体分析：比较 lab5 和 lab6 中 struct run_queue 的差异，说明为什么 lab6 的运行队列需要同时支持链表和斜堆两种数据结构。
 
-**问题解决策略：**
-- 针对问题1：[说明如何修改提示词]
-- 针对问题2：[说明如何修改提示词]
+答：lab5 没有独立的 struct run_queue，调度器直接在 schedule() 中扫描全局 proc_list，用 list_link 把进程挂到进程链表上，固定使用 FIFO 策略；lab6 把运行队列显式抽象成 run_queue 结构体，包含 run_list 链表头、proc_num 进程数、max_time_slice 最大时间片以及 lab6_run_pool 斜堆根指针，同时在进程控制块中增加了 rq、run_link、time_slice、lab6_run_pool、lab6_stride、lab6_priority 等调度字段。
+支持链表和斜堆两种结构是因为需要支持不同调度策略的队列操作：RR 只需要在队尾入队、从队首取出，用双向链表即可在 O(1) 时间内完成并保持轮转顺序；Stride 算法每次都要选择 stride 最小的进程，用斜堆可以在 O(log n) 内完成插入、删除和最小值计算。
 
-如果没有问题：
+3. 调度器框架函数分析：分析 sched_init()、wakeup_proc() 和 schedule() 在 lab6 中的实现变化，说明这些函数如何与具体的调度算法解耦。
 
-**最终结果：**
+答：lab5 的 sched.c 把 FIFO 选择逻辑直接写在 schedule() 中，wakeup_proc() 只把状态改为 PROC_RUNNABLE，schedule() 直接扫描 proc_list 选出第一个可运行进程，并没有 sched_init() 和调度类。
+lab6 中，sched_init() 负责把全局 sched_class 指针绑定到具体调度类、初始化全局运行队列，随后通过 sched_class_enqueue()、sched_class_dequeue()、sched_class_pick_next()、sched_class_proc_tick() 等接口转发具体操作。wakeup_proc() 除把进程状态设为 PROC_RUNNABLE、清除 wait_state 外，还会把目标进程加入运行队列。schedule() 则负责清除 need_resched、若当前进程仍可运行则重新入队，通过调度类选取下一进程并出队，最后调用 proc_run() 切换。这样 sched.c 只负责调度时机、运行队列管理和进程切换主干，不包含具体选择判断，解耦机制与策略。
 
-经过 [N] 次迭代，该模块最终：
-- ✅ 编译通过
-- ✅ 所有相关测试通过
-- ✅ 功能符合预期
+4. 调度类初始化流程：描述从内核启动到调度器初始化完成的完整流程，并分析 default_sched_class 如何与调度器框架建立关联。
 
-**关键改进点总结（如有）：**
-1. [改进点1：例如，在 [RELY] 中补充了完整的系统调用号定义]
-2. [改进点2：例如，在 [SPECIFICATION] 中明确了异常处理的边界条件]
-3. [改进点3：例如，增加了对用户指针合法性检查的要求]
+答：内核启动时，OpenSBI 跳转到内核入口，建立初始执行环境后进入 kern_init()，依次完成 BSS 清零、设备树和控制台初始化、pmm_init()、pic_init()、idt_init()、vmm_init()，然后调用 sched_init() 初始化调度器，再调用 proc_init() 创建 idleproc 和 initproc，最后调用 clock_init()、intr_enable()，并进入 cpu_idle()。sched_init() 内部先初始化定时器链表，再设置 sched_class 指向具体调度算法，把全局运行队列指针指向静态的 __rq，设置 rq->max_time_slice，最后调用 sched_class->init(rq) 完成调度类的队列初始化。
+default_sched_class 是一个基于Round Robin 调度算法的 sched_class 实例，在 sched.c d  sched_init() 中通过sched_class = &default_sched_class 让调度器实际运行的调度类指向它。
 
----
+5. 进程调度流程：绘制完整的进程调度流程图，包括时钟中断触发、proc_tick 被调用、schedule() 执行以及调度类各接口的调用顺序，并解释 need_resched 标志在调度过程中的作用。
 
-##### 第二次迭代（如有）
+答：用户进程运行 → 触发时钟中断，硬件保存现场并跳转到 __alltraps，调用 trap() → interrupt_handler() 识别并分发到 IRQ_S_TIMER → 调用 sched_class_proc_tick(current) → 调用当前调度类的 proc_tick(rq, current) 递减时间片，时间片为 0 时置 current->need_resched = 1 → trap 返回路径检查 need_resched，调用 schedule() → 清除 need_resched，当前进程若仍为 PROC_RUNNABLE 则通过 sched_class_enqueue() 重新入队 → sched_class_pick_next() 选择下一进程 → 若选出则 sched_class_dequeue() 出队，若队列为空则选 idleproc → 调用 proc_run()。
+need_resched 是一个请求重新调度的标志，当需要当前进程让出 CPU（如时间片归零或 do_yield() 时）会设置该标志位，然后 schedule() 在安全的返回路径上统一检查并清零。这样主动让出和被动抢占都走同一个调度入口，进程调度由一个函数统一处理而非分散在各处，提高了代码可读性和效率。
 
-[按照和第一次迭代相同的格式]
+6. 调度算法切换机制：分析添加新的调度算法（如 Stride）时需要修改哪些代码，并说明当前的框架设计为什么便于切换调度算法。
 
----
-
-##### 第三次迭代（如有）
-
-[按照和第一次迭代相同的格式]
+答：添加 Stride 调度需要实现 stride_init、stride_enqueue、stride_dequeue、stride_pick_next、stride_proc_tick 和比较函数，并把它们组织成一个 sched_class 实例；在头文件中声明该实例，并在 sched_init() 中把 sched_class 改为 stride_sched_class。
+当前框架设计通用的 schedule()、wakeup_proc()、时钟节拍分发和 proc_run() 都只通过 sched_class 的函数指针工作，调度框架和调度策略解耦，新增算法只需提供一组符合 sched_class 的接口并替换绑定指针，切换算法只需修改 sched_class 指针即可，不需要额外修改框架。另外 proc_struct 中的 lab6_run_pool、lab6_stride、lab6_priority 字段和 skew_heap 操作也已经预先提供，优先级可以通过 lab6_set_priority()/sys_lab6_set_priority 设置。
 
 ---
 

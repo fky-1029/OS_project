@@ -95,8 +95,7 @@ void print_regs(struct pushregs *gpr)
 
 extern struct mm_struct *check_mm_struct;
 
-//lab6 function1-2 YOUR CODE update interrupt_handler
-// lab6 update not applied yet: keep the lab5 interrupt handling here
+//lab6 function1-2 2413406 update interrupt_handler
 #define SHUTDOWN_AFTER 10
 static int print_ticks_count = 0;
 
@@ -124,7 +123,7 @@ void interrupt_handler(struct trapframe *tf)
             clock_set_next_event();
             if (current != NULL)
             {
-                current->need_resched = 1;
+                sched_class_proc_tick(current); // 调用调度类的 proc_tick 方法处理当前进程的时间片
             }
             if (++ticks % TICK_NUM == 0)
             {
