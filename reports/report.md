@@ -60,18 +60,22 @@
 
 ### 2.1 本章节的逻辑主线
 
-[请用自己的话描述本章实验的核心主线，例如：
-- 本章围绕哪个核心主题展开？（例如：用户进程管理、虚拟内存、文件系统等）
-- 整个实验解决什么问题？（例如：如何让用户程序运行在操作系统之上）]
+本章围绕处理器调度展开。目前系统已经完成物理内存管理、虚拟内存、中断异常处理以及用户进程的创建、执行和系统调用，本实验要解决的核心问题是：当多个进程同时就绪时，由谁决定下一个运行哪个进程、运行多久，以及如何在不修改内核调度主干的前提下替换调度策略。lab6的目标就是把调度策略从内核调度主干中分离出来，建立统一的调度类和运行队列框架，在此框架上分别实现时间片轮转的 RR 调度和按优先级分配 CPU 时间的 Stride 调度，并通过调度类切换及 priority 测试验证策略的可替换性和调度结果。
+
+sched_class 接口负责具体策略，决定选择哪个进程以及如何维护运行队列；sched.c 中的调度框架负责调度时机和进程切换。struct run_queue 保存运行队列状态；进程控制块新增 rq、run_link、time_slice，以及 Stride 所需的 lab6_run_pool、lab6_stride、lab6_priority。时钟中断通过 sched_class_proc_tick() 把节拍交给当前调度类；时间片耗尽后，调度器设置 need_resched，由 schedule() 完成当前进程入队、下一进程选择、出队和 proc_run() 切换。进程主动 wait、exit、yield 时直接让出 CPU；进程被时钟中断打断，或系统调用返回内核时，则由内核检查重新调度标志后触发抢占。
+
 
 ### 2.2 功能的逐步实现
 
-[说明本章实验是按照什么顺序逐步实现各个功能的，以及为什么要按这个顺序，例如：
+1. 首先完成代码迁移及更新。补齐 lab2~lab5 的代码，并更新 alloc_proc() 与 interrupt_handler()：前者初始化新进程的运行队列、时间片和 Stride 相关字段，新进程的调度字段必须在创建时就处于确定状态，否则入队、选择和切换时可能访问未初始化数据；后者在时钟中断中调用 sched_class_proc_tick()，把节拍交给当前调度类。
 
-1. 首先实现**功能A** → 为什么首先实现这个？（例如：建立系统调用接口是后续所有用户态功能的基础）
-2. 接着再完善**功能B** → 为什么接着实现这个？（例如：有了系统调用后，需要能够加载和启动第一个用户进程）
-3. 然后完成**功能C** → 为什么然后实现这个？（例如：有了第一个进程后，需要实现进程复制功能）
-4. 最后补充了**功能D** → 为什么最后实现这个？（例如：最后完善进程退出和清理机制，形成完整闭环）]
+2. 接着理解并完善调度器框架。sched_init() 绑定调度类并初始化运行队列，wakeup_proc() 在进程变为 PROC_RUNNABLE 时将其加入运行队列，schedule() 完成当前进程入队、选择下一进程、出队和 proc_run() 切换，以及 sched_class_proc_tick() 调用调度类的 proc_tick。
+
+3. 然后实现 Round Robin 调度。在 default_sched.c 中实现 RR_init()、RR_enqueue()、RR_dequeue()、RR_pick_next()、RR_proc_tick()，并定义 default_sched_class。通过 RR 可以验证框架的入队、选择、出队流程以及时钟节拍链路是否闭环，同时为 Stride 提供同一调度接口下的参照实现。
+
+4. 实现 Stride Scheduling 调度。Stride 建立在时间片机制之上，需要引入进程优先级、stride/pass 计算、无符号整数溢出的比较处理，以及基于斜堆的优先队列：在 default_sched_stride.c 中实现 proc_stride_comp_f()、stride_init()、stride_enqueue()、stride_dequeue()、stride_pick_next()、stride_proc_tick()，并定义 stride_sched_class。
+
+5. 最后进行调度类切换与测试验证。在 sched_init() 中将当前调度类切换为 stride_sched_class，运行 priority 用户程序，观察不同优先级进程获得的 CPU 时间是否大致符合优先级比例，并通过 make grade 检查 RR、Stride 调度类及前序实验的输出。
 
 ---
 
