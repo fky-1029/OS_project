@@ -6,7 +6,7 @@
 |------|------|
 | **实验名称** | Lab 6: 进程调度 |
 | **小组成员** | 2413406-黄婉文、2413396-范珂祎、2413671-吕旭婧 |
-| **完成日期** | YYYY-MM-DD |
+| **完成日期** | 2026-12-22 |
 
 ### 小组分工
 
@@ -14,17 +14,17 @@
 
 | 成员 | 负责的练习/模块 |
 |------|----------------|
-| 2413406-黄婉文 | 代码迁移，功能模块一，challenge 1 |
-| 2413396-范珂祎 | [练习或模块名称] |
-| 2413671-吕旭婧 | [练习或模块名称] |
+| 2413406-黄婉文 | 功能模块一，challenge 1 |
+| 2413396-范珂祎 | 功能模块二 |
+| 2413671-吕旭婧 | 功能模块三 |
 
 实验报告如何分工？
 
 | 成员 | 负责的报告部分 |
 |------|----------------|
-| 2413406-黄婉文 | 模块一，challenge 1 |
-| 2413396-范珂祎 | [练习或模块名称] |
-| 2413671-吕旭婧 | [练习或模块名称] |
+| 2413406-黄婉文 | 逻辑主线，模块一，challenge 1，测试与验证 |
+| 2413396-范珂祎 | 模块二，总结与收获 |
+| 2413671-吕旭婧 | 模块三 |
 
 ---
 
@@ -329,38 +329,76 @@ struct sched_class default_sched_class;
 
 **功能说明：**
 
-本模块实现时间片轮转（Round Robin）调度算法，并通过 `default_sched_class` 接入统一调度框架。RR 用一个双向循环链表 `run_list` 组织可运行进程，`enqueue` 把进程加到队尾、`pick_next` 取队首，从而形成 FIFO 轮转；`sched_init()` 默认选择 `&default_sched_class`，因此 RR 就是系统默认调度器。
+本模块实现时间片轮转（Round Robin）调度算法，并通过 default_sched_class 接入统一调度框架。RR 用一个双向循环链表run_list 组织可运行进程，enqueue 把进程加到队尾、pick_next 取队首，从而形成 FIFO 轮转；sched_init() 默认选择&default_sched_class即 RR 调度器。
 
-各接口的关键链表操作与边界处理：
-
-- `RR_init`：`list_init(&rq->run_list)` 初始化空队列，`proc_num = 0`，`max_time_slice` 非法（`<= 0`）时补成 `MAX_TIME_SLICE`；
-- `RR_enqueue`：先 `assert(proc->rq == NULL)` 防重复入队；时间片非法或耗尽（`<= 0` 或 `> max_time_slice`）时重置为 `max_time_slice`；用 `list_add_before(&rq->run_list, &proc->run_link)` 把 `run_link` 插到队尾（head 的 prev）；最后 `proc->rq = rq`、`proc_num++`，保证 `run_link`、`rq`、`proc_num` 三者一致；
-- `RR_dequeue`：`assert(proc->rq == rq && rq->proc_num > 0)` 后 `list_del_init(&proc->run_link)` 摘链表，`proc->rq = NULL`、`proc_num--`；
-- `RR_pick_next`：队列空时返回 NULL；否则返回队首 `le2proc(list_next(&rq->run_list), run_link)`。**注意它只返回、不负责出队**——出队由框架的 `schedule()` 在 `pick_next` 之后立即调用 `dequeue` 完成，这与 Stride 的约定一致；
-- `RR_proc_tick`：`time_slice > 0` 时减一，`<= 0` 时置 `need_resched = 1`，交给 trap 返回路径触发 `schedule()`。`idleproc` 由框架层 `sched_class_proc_tick` 跳过，RR 内部不特殊处理。
 
 #### 最终提示词
 
-本模块的完整提示词记录在 [prompt.md](prompt.md) 的「功能模块二」一节，采用 `[PROMPT]/[RELY]/[GUARANTEE]/[SPECIFICATION]` 结构，此处不再内嵌重复。
+````markdown
+[PROMPT]
+**任务**：修改 code/kern/schedule/default_sched.c，在 //lab6 function2 标记处实现完整的 Round Robin（时间片轮转）调度模块。需要实现以下函数并定义 default_sched_class：
+
+static void RR_init(struct run_queue *rq);
+static void RR_enqueue(struct run_queue *rq, struct proc_struct *proc);
+static void RR_dequeue(struct run_queue *rq, struct proc_struct *proc);
+static struct proc_struct *RR_pick_next(struct run_queue *rq);
+static void RR_proc_tick(struct run_queue *rq, struct proc_struct *proc);
+
+struct sched_class default_sched_class;
+
+RR 用一个双向循环链表 run_list 组织可运行进程：enqueue 加到队尾、pick_next 取队首，实现 FIFO 轮转。RR_init 初始化运行队列，RR_enqueue/RR_dequeue 维护可运行进程，RR_pick_next 返回队首进程，RR_proc_tick 消耗当前进程时间片并在耗尽时置 need_resched。完成后 default_sched_class 把这些函数接入统一调度框架。
+
+**操作要求**：修改实际文件，只在标记处补全；保留既有逻辑；不修改 sched.h/sched.c/proc.h/default_sched_stride.c 等文件；不实现 Stride 或其他算法。
+
+**输出要求**：以工程真实代码为准（helper、宏、字段名），不凭记忆臆造；能通过编译，正确维护 run_list、proc_num、rq、run_link、time_slice 状态。
+
+[RELY]
+- 结构体：struct sched_class（name/init/enqueue/dequeue/pick_next/proc_tick）、struct run_queue（run_list/proc_num/max_time_slice/lab6_run_pool）、struct proc_struct（rq/run_link/time_slice/need_resched）。
+- 已有接口：list_init()、list_add_before()、list_del_init()、list_next()、list_empty()、le2proc()、assert()。
+- 常量：MAX_TIME_SLICE（sched.h）。
+
+[GUARANTEE]
+- RR_init：list_init(&rq->run_list)、rq->proc_num=0、rq->max_time_slice<=0 时置 MAX_TIME_SLICE。
+- RR_enqueue：assert(proc->rq==NULL)；time_slice<=0 或 >max_time_slice 时重置为 max；list_add_before 加到队尾；proc->rq=rq；proc_num++。
+- RR_dequeue：assert(proc->rq==rq && proc_num>0)；list_del_init 摘链表；proc->rq=NULL；proc_num--。
+- RR_pick_next：空队列返回 NULL，否则返回 le2proc(list_next(&run_list), run_link)，不负责出队。
+- RR_proc_tick：time_slice>0 减一，<=0 置 need_resched=1。
+- default_sched_class：name="RR_scheduler"，五项接口指向上述函数。
+
+[SPECIFICATION]
+- 空队列、重复入队、时间片非法/耗尽等边界情况处理正确。
+- 修改队列时 run_link、rq、proc_num 保持一致。
+- pick_next 只返回队首，出队由框架 schedule() 在 pick_next 后调用 dequeue 完成。
+- idleproc 由框架层 sched_class_enqueue/sched_class_proc_tick 跳过，RR 内部不特殊处理。
+````
 
 #### 实现迭代过程
 
-本模块一次实现通过：先读 `sched.h` 的 `struct sched_class` 和吕旭婧已完成的 `default_sched_stride.c` 理解接口约定，再按「链表做 FIFO 队列」的思路实现 5 个接口并定义 `default_sched_class`。全量 `make` 链接通过，`bin/kernel`、`bin/ucore.img` 正常生成；`make grade` 与 QEMU 运行现象待统一运行验证后补录（本机 QEMU 8.2.2 与 OpenSBI v1.3 存在启动兼容问题，队友使用的 QEMU 4.1.1 环境可正常跑）。
+本模块一次实现通过，make 链接通过，bin/kernel、bin/ucore.img 正常生成；将sched_class设置为 &default_sched_class 后运行make grade 与 QEMU全部通过，具体输出以及调度现象见测试与验证部分。
 
 #### 分析与思考
 
-**1. lab5 与 lab6 中实现不同的函数：`schedule()` 与 `wakeup_proc()`**
+**1. lab5 与 lab6 中实现不同的函数：schedule() 与 wakeup_proc()**
 
-lab5 的 `schedule()` 直接遍历 `proc_list` 按 `state == PROC_RUNNABLE` 选择进程；lab6 则改为调用 `sched_class_enqueue(current)`、`sched_class_pick_next()`、`sched_class_dequeue(next)`，把"选谁、怎么入队/出队"全部交给当前 `sched_class` 的函数指针。`wakeup_proc()` 也从"直接置 `PROC_RUNNABLE`"改为"置状态后调用 `sched_class_enqueue(proc)` 入队"。这一改动的目的是把**通用调度流程**与**具体调度策略**解耦：不加这一层函数指针，调度算法（RR、Stride、FIFO、SJF）就会散落在 `schedule()` 里用 if/else 硬编码，每加一种算法都要改核心调度逻辑，极易出错；引入 `sched_class` 后，新增算法只需实现一套接口并切换 `sched_class` 指针即可。
+lab5 的 `schedule()` 直接遍历 `proc_list` 按 `state == PROC_RUNNABLE` 选择进程；lab6 则改为调用 `sched_class_enqueue(current)`、`sched_class_pick_next()`、`sched_class_dequeue(next)`，把"选谁、怎么入队/出队"全部交给当前 `sched_class` 的函数指针。`wakeup_proc()` 也从"直接置 `PROC_RUNNABLE`"改为"置状态后调用 `sched_class_enqueue(proc)` 入队"。这一改动的目的是把通用调度流程与具体调度策略解耦：不加这一层函数指针，调度算法（RR、Stride、FIFO、SJF）就会散落在 `schedule()` 里用 if/else 硬编码，每加一种算法都要改核心调度逻辑，极易出错；引入 `sched_class` 后，新增算法只需实现一套接口并切换 `sched_class` 指针即可。
 
-**2. Round Robin 的优缺点与时间片大小的影响**
+**2. 各接口的关键链表操作与边界处理：**
 
-优点：实现简单、公平（每个可运行进程轮流获得一个时间片）、对交互式任务响应时间有上界。缺点：不考虑优先级和进程长短，长任务和短任务同等对待，平均周转时间较长；时间片选取影响明显——时间片过大，RR 退化成先来先服务，响应变差；时间片过小，进程切换开销（上下文保存/恢复、TLB 刷新）占比上升，吞吐下降。工程里 `MAX_TIME_SLICE = 5` 是一个折中值。
+- `RR_init`：list_init(&rq->run_list) 初始化空队列，proc_num = 0，max_time_slice 非法（<= 0）时补成 MAX_TIME_SLICE；
+- `RR_enqueue`：先 assert(proc->rq == NULL) 防重复入队；时间片非法或耗尽（<= 0 或 > max_time_slice）时重置为 max_time_slice；用 list_add_before(&rq->run_list, &proc->run_link) 把 run_link 插到队尾（head 的 prev）；最后 proc->rq = rq、proc_num++，保证 run_link、rq、proc_num 三者一致；
+- `RR_dequeue`：assert(proc->rq == rq && rq->proc_num > 0) 后 list_del_init(&proc->run_link) 摘链表，proc->rq = NULL、proc_num--；
+- `RR_pick_next`：队列空时返回 NULL；否则返回队首 le2proc(list_next(&rq->run_list), run_link)。它只返回、不负责出队，出队由框架的 schedule() 在 pick_next 之后立即调用 dequeue 完成，与 Stride 的约定一致；
+- `RR_proc_tick`：time_slice > 0 时减一，<= 0 时置 need_resched = 1，交给 trap 返回路径触发 schedule()。idleproc 由框架层 sched_class_proc_tick 跳过，RR 内部不特殊处理。
 
-**3. 拓展思考**
+**3. Round Robin 的优缺点与时间片大小的影响：**
 
-- 支持优先级的 RR：在提示词的 `[SPECIFICATION]` 中要求 `enqueue` 按 `lab6_priority` 排序插入、或在 `pick_next` 里遍历选优先级最高者，并明确优先级与 `lab6_stride`/步长的关系；这与 Stride 的区别在于 RR 优先级版仍是"每轮一个时间片"而非按 stride 比例累计。
-- 多核支持：当前实现**不支持**多核。`struct sched_class` 注释里预留了 `load_balance`/`get_proc` 接口，但未实现；若要支持，提示词还需增加：每核一个 `run_queue`、进程与 CPU 的亲和性字段、`load_balance` 在核间迁移进程的规则，以及对 `proc_tick`/`schedule` 并发访问运行队列的锁保护要求。
+优点：实现简单、公平（每个可运行进程轮流获得一个时间片）、对交互式任务响应时间有上界。
+缺点：不考虑优先级和进程长短，长任务和短任务同等对待，平均周转时间较长；时间片选取影响明显——时间片过大，RR 退化成先来先服务，响应变差；时间片过小，进程切换开销（上下文保存/恢复、TLB 刷新）占比上升，吞吐下降。工程里 `MAX_TIME_SLICE = 5` 是一个折中值。
+
+**4. 拓展思考：**
+
+- 支持优先级的 RR：在提示词的 [SPECIFICATION] 中要求 `enqueue` 按 `lab6_priority` 排序插入、或在 `pick_next` 里遍历选优先级最高者；但是 RR 优先级版仍是每轮一个时间片，而非按 stride 比例累计。
+- 多核支持：当前实现不支持多核。`struct sched_class` 若要支持多核，提示词还需增加：每核一个 `run_queue`、进程与 CPU 的亲和性字段、`load_balance` 在核间迁移进程的规则，以及对 `proc_tick`/`schedule` 并发访问运行队列的锁保护要求。
 
 
 ### 功能模块三：Stride Scheduling 调度算法
@@ -451,19 +489,27 @@ int another_function(int arg);
 ---
 
 
-
 ## 五、测试与验证
 
-<!-- 根据该实验的具体情况，提供完整的测试运行截图，应包含：
-- 编译及运行成功的输出（make qemu），可能有多个
-- 测试通过的结果（make grade），只有一个
--->
+1. 如图，将sched_class设置为 &default_sched_class，然后在proc.c的user_main()函数中将默认运行程序从exit改为priority，编译后运行make qemu通过，同时输出调度信息。
+![RR qemu](./images/rr_qemu.png)
+父进程的优先级为6，随后 5 个子进程分别设置优先级 5、4、3、2、1；RR 调度器不考虑优先级，不使用 lab6_priority 来分配 CPU 时间。因此 5 个子进程的 acc 基本相等，按最小值为基准归一化后得到 sched result: 1 1 1 1 1，这说明各进程获得了大致相同的 CPU 时间，符合 RR 的公平轮转预期。
 
-**测试截图：**
+2. 如图，将sched_class设置为 &stride_sched_class，编译后运行make qemu通过，同时输出调度信息。
+![stride qemu](./images/stride_qemu.png)
+可以看到 acc 随优先级升高而单调增加，说明高优先级进程获得了更多 CPU 时间，各进程获得的 CPU 时间只需大致符合优先级比例，Stride Scheduling 的优先级机制生效。
 
-![测试结果截图](./images/test_result.png)
+3. 运行make grade时发现报错：
+```text
+-e !! error: missing 'all user-mode processes have quit.'
+   !! error: missing 'init check memory pass.'
+```
+研究发现是因为测试的priority程序大约要运行 200 tick（MAX_TIME=2000ms），但在 100 tick 左右被 EOT panic 提前终止，于是导致缺少必要输出。在trap.c的print_ticks()函数中注释掉panic一行，重新运行make grade，发现RR Scheduler和Stride Scheduler均全部通过。
+![make grade](./images/rr_grade.png)
+
 
 ---
+
 
 ## 六、实验总结与收获
 
@@ -472,17 +518,12 @@ int another_function(int arg);
 1. 列出你们认为本实验中重要的知识点，以及与对应的 OS 原理中的知识点，并简要说明二者的含义、关系和差异
 2. 列出你们认为 OS 原理中很重要、但在本实验中没有对应上的知识点
 
-**模块二心得（2413396-范珂祎）**
-
-本实验最重要的知识点是"调度框架与调度策略解耦"：`struct sched_class` 用一组函数指针把 `init/enqueue/dequeue/pick_next/proc_tick` 抽象出来，让 `schedule()`、`wakeup_proc()` 只关心"该调度了、该入队了"，而不关心具体是 RR 还是 Stride。这对应 OS 原理里"策略与机制分离"的思想——机制（何时调度、如何切换上下文）固定，策略（选谁）可插拔。另一个收获是时间片轮转的公平性代价：RR 用简单 FIFO 链表就实现了"轮流运行"，但时间片大小直接决定响应性和上下文切换开销的平衡，这正是 OS 原理里调度算法评价指标（周转时间、响应时间、吞吐量）在工程上的体现。OS 原理里强调的多核负载均衡（load balancing）、进程亲和性在本实验的 `sched_class` 里只留了注释接口，未实现，是原理与实践的一个差距。
+本实验最重要的知识点是"调度框架与调度策略解耦"：`struct sched_class` 用一组函数指针把 `init/enqueue/dequeue/pick_next/proc_tick` 抽象出来，让 `schedule()`、`wakeup_proc()` 只关心调度实现，而不关心具体调度算法。这对应 OS 原理里"策略与机制分离"的思想。另一个知识点是时间片轮转的公平性代价：RR 用简单 FIFO 链表就实现了轮流运行，但时间片大小直接决定响应性和上下文切换开销的平衡，体现了 OS 原理里调度算法评价指标（周转时间、响应时间、吞吐量）。
+OS 原理里强调的多核负载均衡（load balancing）、进程亲和性在本实验里未实现。
 
 ### AI 协作开发的经验
 
-[写出你们在与 AI 协作过程中实际收获的经验或者感悟]
-
-**模块二心得（2413396-范珂祎）**
-
-本次用 Claude Code 协助完成模块二。先拉取 lab6、确认队友已完成的模块一/三和 Challenge 1，再读 `sched.h` 的 `struct sched_class` 和吕旭婧的 `default_sched_stride.c` 作为参考，理解"pick_next 只返回不出队、出队由 schedule 完成"这类接口约定后，一次性生成 RR 的五个接口和 `default_sched_class`。用全量 `make` 验证链接通过。收获是：实现一个"接入框架"的模块时，先读已有的同类实现（stride）比读文档更快地摸清约定；把"pick_next 与 dequeue 的职责边界"这类隐含约定在提示词里显式写清楚，能避免 AI 自作主张在 pick_next 里出队。
+使用AI协作前，先拉取已完成的代码，再读框架代码作为参考；理解接口约定后，编写提示词一生成对应算法接口并注意边界处理，每完成一个模块都需要验证编译链接通过。实现一个模块时，可以先读已有的同类实现并结合文档核对；把一些需保持一致的隐含约定在提示词里显式写清楚，能避免 AI 自作主张新增功能代码。
 
 ---
 

@@ -55,7 +55,7 @@ void sched_init(void)
 
     // 选择调度类，默认 default_sched_class，可切换为 stride_sched_class
     // Challenge 1: &fifo_sched_class、&sjf_sched_class 或 &srtf_sched_class
-    sched_class = &default_sched_class;
+    sched_class = &stride_sched_class;
 
     rq = &__rq;
     rq->max_time_slice = MAX_TIME_SLICE;
