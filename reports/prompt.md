@@ -104,8 +104,45 @@ void interrupt_handler(struct trapframe *tf);
 
 ## 功能模块二：Round Robin 调度算法
 
-**负责人：**
+**负责人：** 2413396-范珂祎
 
+````markdown
+[PROMPT]
+**任务**：修改 code/kern/schedule/default_sched.c，在 //lab6 function2 标记处实现完整的 Round Robin（时间片轮转）调度模块。需要实现以下函数并定义 default_sched_class：
+
+static void RR_init(struct run_queue *rq);
+static void RR_enqueue(struct run_queue *rq, struct proc_struct *proc);
+static void RR_dequeue(struct run_queue *rq, struct proc_struct *proc);
+static struct proc_struct *RR_pick_next(struct run_queue *rq);
+static void RR_proc_tick(struct run_queue *rq, struct proc_struct *proc);
+
+struct sched_class default_sched_class;
+
+RR 用一个双向循环链表 run_list 组织可运行进程：enqueue 加到队尾、pick_next 取队首，实现 FIFO 轮转。RR_init 初始化运行队列，RR_enqueue/RR_dequeue 维护可运行进程，RR_pick_next 返回队首进程，RR_proc_tick 消耗当前进程时间片并在耗尽时置 need_resched。完成后 default_sched_class 把这些函数接入统一调度框架。
+
+**操作要求**：修改实际文件，只在标记处补全；保留既有逻辑；不修改 sched.h/sched.c/proc.h/default_sched_stride.c 等文件；不实现 Stride 或其他算法。
+
+**输出要求**：以工程真实代码为准（helper、宏、字段名），不凭记忆臆造；能通过编译，正确维护 run_list、proc_num、rq、run_link、time_slice 状态。
+
+[RELY]
+- 结构体：struct sched_class（name/init/enqueue/dequeue/pick_next/proc_tick）、struct run_queue（run_list/proc_num/max_time_slice/lab6_run_pool）、struct proc_struct（rq/run_link/time_slice/need_resched）。
+- 已有接口：list_init()、list_add_before()、list_del_init()、list_next()、list_empty()、le2proc()、assert()。
+- 常量：MAX_TIME_SLICE（sched.h）。
+
+[GUARANTEE]
+- RR_init：list_init(&rq->run_list)、rq->proc_num=0、rq->max_time_slice<=0 时置 MAX_TIME_SLICE。
+- RR_enqueue：assert(proc->rq==NULL)；time_slice<=0 或 >max_time_slice 时重置为 max；list_add_before 加到队尾；proc->rq=rq；proc_num++。
+- RR_dequeue：assert(proc->rq==rq && proc_num>0)；list_del_init 摘链表；proc->rq=NULL；proc_num--。
+- RR_pick_next：空队列返回 NULL，否则返回 le2proc(list_next(&run_list), run_link)，不负责出队。
+- RR_proc_tick：time_slice>0 减一，<=0 置 need_resched=1。
+- default_sched_class：name="RR_scheduler"，五项接口指向上述函数。
+
+[SPECIFICATION]
+- 空队列、重复入队、时间片非法/耗尽等边界情况处理正确。
+- 修改队列时 run_link、rq、proc_num 保持一致。
+- pick_next 只返回队首，出队由框架 schedule() 在 pick_next 后调用 dequeue 完成。
+- idleproc 由框架层 sched_class_enqueue/sched_class_proc_tick 跳过，RR 内部不特殊处理。
+````
 
 ---
 

@@ -310,80 +310,57 @@ need_resched 是一个请求重新调度的标志，当需要当前进程让出 
 
 ### 功能模块二：Round Robin 调度算法
 
-**负责人：** [学号-姓名]
+**负责人：** 2413396-范珂祎
 
 #### 模块功能描述
 
 **需要实现/修改的函数：**
 
 ```c
-// 列出本模块涉及的所有函数签名
-void example_function(void);
-int another_function(int arg);
+// kern/schedule/default_sched.c
+static void RR_init(struct run_queue *rq);
+static void RR_enqueue(struct run_queue *rq, struct proc_struct *proc);
+static void RR_dequeue(struct run_queue *rq, struct proc_struct *proc);
+static struct proc_struct *RR_pick_next(struct run_queue *rq);
+static void RR_proc_tick(struct run_queue *rq, struct proc_struct *proc);
+
+struct sched_class default_sched_class;
 ```
 
 **功能说明：**
 
-[简要描述该模块的功能，包括：
-- 该模块在整个系统中的作用
-- 需要处理的主要场景
-- 与其他模块的交互关系]
+本模块实现时间片轮转（Round Robin）调度算法，并通过 `default_sched_class` 接入统一调度框架。RR 用一个双向循环链表 `run_list` 组织可运行进程，`enqueue` 把进程加到队尾、`pick_next` 取队首，从而形成 FIFO 轮转；`sched_init()` 默认选择 `&default_sched_class`，因此 RR 就是系统默认调度器。
+
+各接口的关键链表操作与边界处理：
+
+- `RR_init`：`list_init(&rq->run_list)` 初始化空队列，`proc_num = 0`，`max_time_slice` 非法（`<= 0`）时补成 `MAX_TIME_SLICE`；
+- `RR_enqueue`：先 `assert(proc->rq == NULL)` 防重复入队；时间片非法或耗尽（`<= 0` 或 `> max_time_slice`）时重置为 `max_time_slice`；用 `list_add_before(&rq->run_list, &proc->run_link)` 把 `run_link` 插到队尾（head 的 prev）；最后 `proc->rq = rq`、`proc_num++`，保证 `run_link`、`rq`、`proc_num` 三者一致；
+- `RR_dequeue`：`assert(proc->rq == rq && rq->proc_num > 0)` 后 `list_del_init(&proc->run_link)` 摘链表，`proc->rq = NULL`、`proc_num--`；
+- `RR_pick_next`：队列空时返回 NULL；否则返回队首 `le2proc(list_next(&rq->run_list), run_link)`。**注意它只返回、不负责出队**——出队由框架的 `schedule()` 在 `pick_next` 之后立即调用 `dequeue` 完成，这与 Stride 的约定一致；
+- `RR_proc_tick`：`time_slice > 0` 时减一，`<= 0` 时置 `need_resched = 1`，交给 trap 返回路径触发 `schedule()`。`idleproc` 由框架层 `sched_class_proc_tick` 跳过，RR 内部不特殊处理。
 
 #### 最终提示词
 
-以下是经过迭代优化后，最终成功实现该功能的提示词：
-
-````markdown
-
-[按照提示词模板，给出具体的提示词]
-
-````
+本模块的完整提示词记录在 [prompt.md](prompt.md) 的「功能模块二」一节，采用 `[PROMPT]/[RELY]/[GUARANTEE]/[SPECIFICATION]` 结构，此处不再内嵌重复。
 
 #### 实现迭代过程
 
-本模块的实现经历了 [N] 次迭代，过程如下：
+本模块一次实现通过：先读 `sched.h` 的 `struct sched_class` 和吕旭婧已完成的 `default_sched_stride.c` 理解接口约定，再按「链表做 FIFO 队列」的思路实现 5 个接口并定义 `default_sched_class`。全量 `make` 链接通过，`bin/kernel`、`bin/ucore.img` 正常生成；`make grade` 与 QEMU 运行现象待统一运行验证后补录（本机 QEMU 8.2.2 与 OpenSBI v1.3 存在启动兼容问题，队友使用的 QEMU 4.1.1 环境可正常跑）。
 
----
+#### 分析与思考
 
-##### 第一次迭代
+**1. lab5 与 lab6 中实现不同的函数：`schedule()` 与 `wakeup_proc()`**
 
-如果设计的prompt生成代码后出现问题：
+lab5 的 `schedule()` 直接遍历 `proc_list` 按 `state == PROC_RUNNABLE` 选择进程；lab6 则改为调用 `sched_class_enqueue(current)`、`sched_class_pick_next()`、`sched_class_dequeue(next)`，把"选谁、怎么入队/出队"全部交给当前 `sched_class` 的函数指针。`wakeup_proc()` 也从"直接置 `PROC_RUNNABLE`"改为"置状态后调用 `sched_class_enqueue(proc)` 入队"。这一改动的目的是把**通用调度流程**与**具体调度策略**解耦：不加这一层函数指针，调度算法（RR、Stride、FIFO、SJF）就会散落在 `schedule()` 里用 if/else 硬编码，每加一种算法都要改核心调度逻辑，极易出错；引入 `sched_class` 后，新增算法只需实现一套接口并切换 `sched_class` 指针即可。
 
-**遇到的问题：**
-- 问题1：问题描述、错误信息和原因分析
-- 问题2：问题描述、错误信息和原因分析
+**2. Round Robin 的优缺点与时间片大小的影响**
 
-**问题解决策略：**
-- 针对问题1：[说明如何修改提示词]
-- 针对问题2：[说明如何修改提示词]
+优点：实现简单、公平（每个可运行进程轮流获得一个时间片）、对交互式任务响应时间有上界。缺点：不考虑优先级和进程长短，长任务和短任务同等对待，平均周转时间较长；时间片选取影响明显——时间片过大，RR 退化成先来先服务，响应变差；时间片过小，进程切换开销（上下文保存/恢复、TLB 刷新）占比上升，吞吐下降。工程里 `MAX_TIME_SLICE = 5` 是一个折中值。
 
-如果没有问题：
+**3. 拓展思考**
 
-**最终结果：**
-
-经过 [N] 次迭代，该模块最终：
-- ✅ 编译通过
-- ✅ 所有相关测试通过
-- ✅ 功能符合预期
-
-**关键改进点总结（如有）：**
-1. [改进点1：例如，在 [RELY] 中补充了完整的系统调用号定义]
-2. [改进点2：例如，在 [SPECIFICATION] 中明确了异常处理的边界条件]
-3. [改进点3：例如，增加了对用户指针合法性检查的要求]
-
----
-
-##### 第二次迭代（如有）
-
-[按照和第一次迭代相同的格式]
-
----
-
-##### 第三次迭代（如有）
-
-[按照和第一次迭代相同的格式]
-
----
+- 支持优先级的 RR：在提示词的 `[SPECIFICATION]` 中要求 `enqueue` 按 `lab6_priority` 排序插入、或在 `pick_next` 里遍历选优先级最高者，并明确优先级与 `lab6_stride`/步长的关系；这与 Stride 的区别在于 RR 优先级版仍是"每轮一个时间片"而非按 stride 比例累计。
+- 多核支持：当前实现**不支持**多核。`struct sched_class` 注释里预留了 `load_balance`/`get_proc` 接口，但未实现；若要支持，提示词还需增加：每核一个 `run_queue`、进程与 CPU 的亲和性字段、`load_balance` 在核间迁移进程的规则，以及对 `proc_tick`/`schedule` 并发访问运行队列的锁保护要求。
 
 
 ### 功能模块三：Stride Scheduling 调度算法
@@ -495,9 +472,17 @@ int another_function(int arg);
 1. 列出你们认为本实验中重要的知识点，以及与对应的 OS 原理中的知识点，并简要说明二者的含义、关系和差异
 2. 列出你们认为 OS 原理中很重要、但在本实验中没有对应上的知识点
 
+**模块二心得（2413396-范珂祎）**
+
+本实验最重要的知识点是"调度框架与调度策略解耦"：`struct sched_class` 用一组函数指针把 `init/enqueue/dequeue/pick_next/proc_tick` 抽象出来，让 `schedule()`、`wakeup_proc()` 只关心"该调度了、该入队了"，而不关心具体是 RR 还是 Stride。这对应 OS 原理里"策略与机制分离"的思想——机制（何时调度、如何切换上下文）固定，策略（选谁）可插拔。另一个收获是时间片轮转的公平性代价：RR 用简单 FIFO 链表就实现了"轮流运行"，但时间片大小直接决定响应性和上下文切换开销的平衡，这正是 OS 原理里调度算法评价指标（周转时间、响应时间、吞吐量）在工程上的体现。OS 原理里强调的多核负载均衡（load balancing）、进程亲和性在本实验的 `sched_class` 里只留了注释接口，未实现，是原理与实践的一个差距。
+
 ### AI 协作开发的经验
 
 [写出你们在与 AI 协作过程中实际收获的经验或者感悟]
+
+**模块二心得（2413396-范珂祎）**
+
+本次用 Claude Code 协助完成模块二。先拉取 lab6、确认队友已完成的模块一/三和 Challenge 1，再读 `sched.h` 的 `struct sched_class` 和吕旭婧的 `default_sched_stride.c` 作为参考，理解"pick_next 只返回不出队、出队由 schedule 完成"这类接口约定后，一次性生成 RR 的五个接口和 `default_sched_class`。用全量 `make` 验证链接通过。收获是：实现一个"接入框架"的模块时，先读已有的同类实现（stride）比读文档更快地摸清约定；把"pick_next 与 dequeue 的职责边界"这类隐含约定在提示词里显式写清楚，能避免 AI 自作主张在 pick_next 里出队。
 
 ---
 
