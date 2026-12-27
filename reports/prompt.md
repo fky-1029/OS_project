@@ -153,9 +153,7 @@ RR 用一个双向循环链表 run_list 组织可运行进程：enqueue 加到�
 ````markdown
 [PROMPT：任务与范围]
 
-根据上一轮只读检查，实现我负责的 uCore Lab6 功能模块三：Stride Scheduling。先重新确认远端 lab6 分支是否仍以 dbebd8ca409c07d40d0af34facb9a3f1ff3c619e 为基线；如果模块三已被其他成员修改，先说明差异，不覆盖对方的代码。
-
-在独立的 Lab6 开发目录中，只修改正式工程的 code/kern/schedule/default_sched_stride.c。把原来的模块标记改为包含学号 2413671 的注释。本轮完成实现、检查差异和单文件编译，不提交、不推送。
+根据上一轮只读检查，实现我负责的 uCore Lab6 功能模块三：Stride Scheduling。在独立的 Lab6 开发目录中，只修改正式工程的 code/kern/schedule/default_sched_stride.c。把原来的模块标记改为包含学号 2413671 的注释，完成实现、检查差异和单文件编译。
 
 [RELY：以实际工程为准]
 

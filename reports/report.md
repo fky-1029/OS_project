@@ -277,7 +277,7 @@ void interrupt_handler(struct trapframe *tf);
 
 1. 调度类结构体分析：解释 struct sched_class 中每个函数指针的作用和调用时机，并分析为什么需要使用函数指针组织这些调度接口，而不是直接实现固定的调度函数。
 
-答：struct sched_class 是调度策略的接口结构体，其中 name 用于标识调度类；init(rq) 用于初始化运行队列的内部结构，在 sched_init() 绑定调度类后调用；enqueue(rq, proc) 用于将进程加入运行队列，例如进程被 wakeup_proc() 唤醒时（或 schedule() 把仍可运行的当前进程重新放回队列时；dequeue(rq, proc) 在 schedule() 选出下一进程后把它从运行队列移除；pick_next(rq) 会根据具体的调度算法在 schedule() 中选择下一进程；proc_tick(rq, proc) 在时钟中断时被调用，用来消耗时间片，并在时间片耗尽后设置 need_resched。
+答：struct sched_class 是调度策略的接口结构体，其中 name 用于标识调度类；init(rq) 用于初始化运行队列的内部结构，在 sched_init() 绑定调度类后调用；enqueue(rq, proc) 用于将进程加入运行队列，例如进程被 wakeup_proc() 唤醒时或 schedule() 把仍可运行的当前进程重新放回队列时；dequeue(rq, proc) 在 schedule() 选出下一进程后把它从运行队列移除；pick_next(rq) 会根据具体的调度算法在 schedule() 中选择下一进程；proc_tick(rq, proc) 在时钟中断时被调用，用来消耗时间片，并在时间片耗尽后设置 need_resched。
 使用函数指针可以把进程调度和切换的框架逻辑与进程选择和队列维护的策略逻辑解耦：框架只调用统一接口，增加或替换算法时只需提供另一组函数和 sched_class 实例，不必修改进程唤醒、时钟中断分发和上下文切换代码，便于扩展、对比和单独测试。
 
 2. 运行队列结构体分析：比较 lab5 和 lab6 中 struct run_queue 的差异，说明为什么 lab6 的运行队列需要同时支持链表和斜堆两种数据结构。
@@ -293,7 +293,7 @@ lab6 中，sched_init() 负责把全局 sched_class 指针绑定到具体调度�
 4. 调度类初始化流程：描述从内核启动到调度器初始化完成的完整流程，并分析 default_sched_class 如何与调度器框架建立关联。
 
 答：内核启动时，OpenSBI 跳转到内核入口，建立初始执行环境后进入 kern_init()，依次完成 BSS 清零、设备树和控制台初始化、pmm_init()、pic_init()、idt_init()、vmm_init()，然后调用 sched_init() 初始化调度器，再调用 proc_init() 创建 idleproc 和 initproc，最后调用 clock_init()、intr_enable()，并进入 cpu_idle()。sched_init() 内部先初始化定时器链表，再设置 sched_class 指向具体调度算法，把全局运行队列指针指向静态的 __rq，设置 rq->max_time_slice，最后调用 sched_class->init(rq) 完成调度类的队列初始化。
-default_sched_class 是一个基于Round Robin 调度算法的 sched_class 实例，在 sched.c d  sched_init() 中通过sched_class = &default_sched_class 让调度器实际运行的调度类指向它。
+default_sched_class 是一个基于 Round Robin 调度算法的 sched_class 实例，在 sched.c 的 sched_init() 中通过sched_class = &default_sched_class 让调度器实际运行的调度类指向它。在 default_sched.c 中声明 sched_class default_sched_class，并将结构体成员连接到具体实现函数上，当调度器调用相关接口时就会被转接给这些函数处理。
 
 5. 进程调度流程：绘制完整的进程调度流程图，包括时钟中断触发、proc_tick 被调用、schedule() 执行以及调度类各接口的调用顺序，并解释 need_resched 标志在调度过程中的作用。
 
@@ -302,7 +302,7 @@ need_resched 是一个请求重新调度的标志，当需要当前进程让出 
 
 6. 调度算法切换机制：分析添加新的调度算法（如 Stride）时需要修改哪些代码，并说明当前的框架设计为什么便于切换调度算法。
 
-答：添加 Stride 调度需要实现 stride_init、stride_enqueue、stride_dequeue、stride_pick_next、stride_proc_tick 和比较函数，并把它们组织成一个 sched_class 实例；在头文件中声明该实例，并在 sched_init() 中把 sched_class 改为 stride_sched_class。
+答：添加 Stride 调度需要实现 stride_init、stride_enqueue、stride_dequeue、stride_pick_next、stride_proc_tick 和比较函数，并把它们组织成一个 sched_class 实例；在 default_sched.h 头文件中声明该实例，并在 sched_init() 中把 sched_class 改为 stride_sched_class。
 当前框架设计通用的 schedule()、wakeup_proc()、时钟节拍分发和 proc_run() 都只通过 sched_class 的函数指针工作，调度框架和调度策略解耦，新增算法只需提供一组符合 sched_class 的接口并替换绑定指针，切换算法只需修改 sched_class 指针即可，不需要额外修改框架。另外 proc_struct 中的 lab6_run_pool、lab6_stride、lab6_priority 字段和 skew_heap 操作也已经预先提供，优先级可以通过 lab6_set_priority()/sys_lab6_set_priority 设置。
 
 ---
@@ -380,20 +380,21 @@ RR 用一个双向循环链表 run_list 组织可运行进程：enqueue 加到�
 
 **1. lab5 与 lab6 中实现不同的函数：schedule() 与 wakeup_proc()**
 
-lab5 的 `schedule()` 直接遍历 `proc_list` 按 `state == PROC_RUNNABLE` 选择进程；lab6 则改为调用 `sched_class_enqueue(current)`、`sched_class_pick_next()`、`sched_class_dequeue(next)`，把"选谁、怎么入队/出队"全部交给当前 `sched_class` 的函数指针。`wakeup_proc()` 也从"直接置 `PROC_RUNNABLE`"改为"置状态后调用 `sched_class_enqueue(proc)` 入队"。这一改动的目的是把通用调度流程与具体调度策略解耦：不加这一层函数指针，调度算法（RR、Stride、FIFO、SJF）就会散落在 `schedule()` 里用 if/else 硬编码，每加一种算法都要改核心调度逻辑，极易出错；引入 `sched_class` 后，新增算法只需实现一套接口并切换 `sched_class` 指针即可。
+lab5 的 `schedule()` 直接遍历 `proc_list` 按 `state == PROC_RUNNABLE` 选择进程；lab6 则改为调用 `sched_class_enqueue(current)`、`sched_class_pick_next()`、`sched_class_dequeue(next)`，把选谁、怎么入队/出队全部交给当前 `sched_class` 的函数指针，新增算法只需实现一套接口并切换 `sched_class` 指针即可。
+另外，`wakeup_proc()` 从直接置 `PROC_RUNNABLE`改为置状态后调用 `sched_class_enqueue(proc)` 入队，把通用调度流程与具体调度策略解耦。
 
 **2. 各接口的关键链表操作与边界处理：**
 
-- `RR_init`：list_init(&rq->run_list) 初始化空队列，proc_num = 0，max_time_slice 非法（<= 0）时补成 MAX_TIME_SLICE；
-- `RR_enqueue`：先 assert(proc->rq == NULL) 防重复入队；时间片非法或耗尽（<= 0 或 > max_time_slice）时重置为 max_time_slice；用 list_add_before(&rq->run_list, &proc->run_link) 把 run_link 插到队尾（head 的 prev）；最后 proc->rq = rq、proc_num++，保证 run_link、rq、proc_num 三者一致；
-- `RR_dequeue`：assert(proc->rq == rq && rq->proc_num > 0) 后 list_del_init(&proc->run_link) 摘链表，proc->rq = NULL、proc_num--；
-- `RR_pick_next`：队列空时返回 NULL；否则返回队首 le2proc(list_next(&rq->run_list), run_link)。它只返回、不负责出队，出队由框架的 schedule() 在 pick_next 之后立即调用 dequeue 完成，与 Stride 的约定一致；
-- `RR_proc_tick`：time_slice > 0 时减一，<= 0 时置 need_resched = 1，交给 trap 返回路径触发 schedule()。idleproc 由框架层 sched_class_proc_tick 跳过，RR 内部不特殊处理。
+- `RR_init`：list_init(&rq->run_list) 初始化空队列，proc_num = 0，max_time_slice 非法或耗尽（<= 0 或 > max_time_slice）时重置成 MAX_TIME_SLICE；
+- `RR_enqueue`：先 assert(proc->rq == NULL) 防重复入队；时间片非法或耗尽时重置为 max_time_slice；用 list_add_before 把 run_link 插到双向循环队列的队尾（head 的 prev）；最后 proc->rq = rq、proc_num++，保证 run_link、rq、proc_num 三者一致；
+- `RR_dequeue`：assert(proc->rq == rq && rq->proc_num > 0) 后 list_del_init 摘链表，proc->rq = NULL、proc_num--；
+- `RR_pick_next`：队列空时返回 NULL；否则返回队首 le2proc(list_next(&rq->run_list), run_link)。它只返回、不负责出队，出队由框架的 schedule() 在 pick_next 之后立即调用 dequeue 完成；
+- `RR_proc_tick`：time_slice > 0 时减一，<= 0 时置 need_resched = 1，交给 trap 返回路径触发 schedule()；idleproc 由框架层 sched_class_proc_tick 跳过，RR 内部不特殊处理。
 
 **3. Round Robin 的优缺点与时间片大小的影响：**
 
-优点：实现简单、公平（每个可运行进程轮流获得一个时间片）、对交互式任务响应时间有上界。
-缺点：不考虑优先级和进程长短，长任务和短任务同等对待，平均周转时间较长；时间片选取影响明显——时间片过大，RR 退化成先来先服务，响应变差；时间片过小，进程切换开销（上下文保存/恢复、TLB 刷新）占比上升，吞吐下降。工程里 `MAX_TIME_SLICE = 5` 是一个折中值。
+优点：实现简单、公平（每个可运行进程轮流获得一个时间片），对交互式任务响应时间有上界。
+缺点：不考虑优先级和进程长短，长任务和短任务同等对待，平均周转时间较长；时间片选取影响明显——时间片过大，RR 退化成先来先服务（FIFO），响应变差；时间片过小，切换过于频繁，进程切换开销（上下文保存/恢复、TLB 刷新）占比上升，吞吐下降。工程里 `MAX_TIME_SLICE = 5` 是一个折中值。
 
 **4. 拓展思考：**
 
@@ -423,17 +424,17 @@ struct sched_class stride_sched_class;
 
 **功能说明：**
 
-本模块在统一调度框架下实现基于斜堆（Skew Heap）优先队列的 Stride Scheduling 调度算法，并通过 `stride_sched_class`（`.name = "stride_scheduler"`）无缝替换缺省的 RR 调度器。相比 RR 的均等轮转，Stride 为每个进程维护调度进度 `lab6_stride` 和优先级 `lab6_priority`，每次选择当前 `lab6_stride` 最小的进程运行，并将其 `lab6_stride` 累加步长 `pass = BIG_STRIDE / priority`，从而在长期运行中使各进程获得的 CPU 时间与优先级大致成正比。
+本模块在统一调度框架下实现基于斜堆（Skew Heap）优先队列的 Stride Scheduling 调度算法，并通过 `stride_sched_class`（`.name = "stride_scheduler"`）替换 RR 调度器。相比 RR 的均等轮转，Stride 为每个进程维护调度进度 `lab6_stride` 和优先级 `lab6_priority`，每次选择当前 `lab6_stride` 最小的进程运行，并将 `lab6_stride` 累加步长 `pass = BIG_STRIDE / priority`，从而在长期运行中使各进程获得的 CPU 时间与优先级大致成正比。
 
-| 函数/结构 | 实现功能与队列维护逻辑 |
+| 函数/结构 | 实现功能与逻辑 |
 |---|---|
-| `proc_stride_comp_f` | 通过 `le2proc(..., lab6_run_pool)` 取回进程，计算无符号差 `uint32_t diff = pa->lab6_stride - pb->lab6_stride`；在真实差值严格小于 $2^{31}$ 的前提下，以 `diff == 0` 返回 `0`、`diff > BIG_STRIDE`（即 `0x7FFFFFFFU`）返回 `-1`、否则返回 `1`，满足 `skew_heap.h` 对精确返回 `-1/0/1` 的要求并正确处理 `uint32_t` 溢出回绕。 |
-| `stride_init` | 初始化 `rq->run_list`，将斜堆根指针 `rq->lab6_run_pool` 置 `NULL`、`rq->proc_num` 置 `0`；若 `rq->max_time_slice <= 0` 则重置为 `MAX_TIME_SLICE`。 |
-| `stride_enqueue` | 断言 `proc->rq == NULL` 防止重复入队；若 `time_slice <= 0` 或超过 `max_time_slice` 则重置为 `max_time_slice`；调用 `skew_heap_insert()` 并用返回值更新 `rq->lab6_run_pool`，随后设置 `proc->rq = rq` 并递增 `rq->proc_num`。 |
-| `stride_dequeue` | 断言 `proc->rq == rq && rq->proc_num > 0 && rq->lab6_run_pool != NULL` 防止跨队列出队和计数下溢；调用 `skew_heap_remove()` 更新堆根，调用 `skew_heap_init(&proc->lab6_run_pool)` 复位节点指针，再清空 `proc->rq` 并递减 `rq->proc_num`。 |
-| `stride_pick_next` | 堆空返回 `NULL`；非空时直接取堆根 `rq->lab6_run_pool` 对应进程（$O(1)$），计算 `pass`（`priority == 0` 时取 `BIG_STRIDE` 避免除零；若 `BIG_STRIDE / priority == 0` 则保底为 `1U` 防止步长归零），累加至 `proc->lab6_stride` 后返回该进程，不在此处删除节点（由框架 `schedule()` 紧接着调用 `dequeue()`）。 |
-| `stride_proc_tick` | 仅当 `proc->time_slice > 0` 时递减时间片；当 `proc->time_slice <= 0` 时置 `proc->need_resched = 1`，不直接调用 `schedule()`。 |
-| `stride_sched_class` | 将上述 5 个调度接口封装为 `struct sched_class` 实例（`name = "stride_scheduler"`），供 `sched_init()` 切换绑定。 |
+| proc_stride_comp_f | 通过 `le2proc` 取回进程，计算无符号差 `uint32_t diff = pa->lab6_stride - pb->lab6_stride`； `diff == 0` 返回 0、`diff > BIG_STRIDE` 返回 -1、否则返回 1，满足 `skew_heap.h` 对精确返回的要求并正确处理 uint32_t 溢出回绕。 |
+| stride_init | 初始化 `rq->run_list`，将斜堆根指针 `rq->lab6_run_pool` 置 NULL、`rq->proc_num` 置 0；若 `rq->max_time_slice <= 0` 则重置为 `MAX_TIME_SLICE`。 |
+| stride_enqueue | 断言 `proc->rq == NULL` 防止重复入队；若 `time_slice <= 0` 或超过 `max_time_slice` 则重置为 `max_time_slice`；调用 `skew_heap_insert()` 并用返回值更新 `rq->lab6_run_pool`，随后设置 `proc->rq = rq` 并递增 `rq->proc_num`。 |
+| stride_dequeue | 断言 `proc->rq == rq && rq->proc_num > 0 && rq->lab6_run_pool != NULL` 防止跨队列出队和计数下溢；调用 `skew_heap_remove()` 更新堆根，调用 `skew_heap_init(&proc->lab6_run_pool)` 复位节点指针，再清空 `proc->rq` 并递减 `rq->proc_num`。 |
+| stride_pick_next | 堆空返回 NULL；非空时直接取堆根 `rq->lab6_run_pool` 对应进程（O(1)），计算 `pass`（`priority == 0` 时取 `BIG_STRIDE` 避免除零；若 `BIG_STRIDE / priority == 0` 则保底为 1U 防止步长归零），累加至 `proc->lab6_stride` 后返回该进程，不删除节点。 |
+| stride_proc_tick | 当 `proc->time_slice > 0` 时递减时间片；当 `proc->time_slice <= 0` 时置 `proc->need_resched = 1`，不直接调用 schedule()。 |
+| stride_sched_class | 将上述 5 个调度接口封装为 `struct sched_class` 实例，供 `sched_init()` 切换绑定。 |
 
 #### 最终提示词
 
@@ -442,9 +443,7 @@ struct sched_class stride_sched_class;
 ````markdown
 [PROMPT：任务与范围]
 
-根据上一轮只读检查，实现我负责的 uCore Lab6 功能模块三：Stride Scheduling。先重新确认远端 lab6 分支是否仍以 dbebd8ca409c07d40d0af34facb9a3f1ff3c619e 为基线；如果模块三已被其他成员修改，先说明差异，不覆盖对方的代码。
-
-在独立的 Lab6 开发目录中，只修改正式工程的 code/kern/schedule/default_sched_stride.c。把原来的模块标记改为包含学号 2413671 的注释。本轮完成实现、检查差异和单文件编译，不提交、不推送。
+根据上一轮只读检查，实现我负责的 uCore Lab6 功能模块三：Stride Scheduling。在独立的 Lab6 开发目录中，只修改正式工程的 code/kern/schedule/default_sched_stride.c。把原来的模块标记改为包含学号 2413671 的注释，完成实现、检查差异和单文件编译。
 
 [RELY：以实际工程为准]
 
@@ -485,7 +484,7 @@ struct sched_class stride_sched_class;
 **1. 提示词如何描述 Stride 调度规则、运行队列数据结构、stride溢出处理和调度框架接口？**
 
 提示词描述：Stride 规则用进程的 lab6_stride 作为优先级队列键，取队首即当前 stride 最小的进程，选中后按其 lab6_priority 增加 BIG_STRIDE / priority；运行队列用斜堆维护，rq->lab6_run_pool 保存堆根，proc->lab6_run_pool 作为节点，并同步 proc->rq 与 rq->proc_num；调度框架方面要求 pick_next() 只返回并更新进程而不删除节点，由 schedule() 随后调用 dequeue()，proc_tick() 只递减 time_slice 并在耗尽时设置 need_resched；溢出处理要求比较函数处理 uint32_t 回绕并按斜堆约定返回精确的 -1、0、1。
-AI 生成的代码基本满足这些要求：用斜堆接口维护 lab6_run_pool 和 proc_num，比较函数用 uint32_t 差值判断回绕并返回 -1/0/1（取 BIG_STRIDE = 0x7FFFFFFF），pick_next() 取堆根并按 BIG_STRIDE / lab6_priority 更新 stride 且不出队，proc_tick() 只处理时间片并设置 need_resched，对 priority == 0 和计算出的 pass == 0 也做了保护；实际运行中 test_lab6_stride_scheduler() 检查通过，说明生成结果符合提示词要求的接口和边界条件。
+AI 生成的代码基本满足这些要求：用斜堆接口维护 lab6_run_pool 和 proc_num，比较函数用 uint32_t 差值判断回绕并返回 -1/0/1（取 BIG_STRIDE = 0x7FFFFFFU），pick_next() 取堆根并按 BIG_STRIDE / lab6_priority 更新 stride 且不出队，proc_tick() 只处理时间片并设置 need_resched，对 priority == 0 和计算出的 pass == 0 也做了保护；实际运行中 test_lab6_stride_scheduler() 检查通过，说明生成结果符合提示词要求的接口和边界条件。
 
 **2. 为什么 Stride 算法中，经过足够多的时间片之后，每个进程分配到的时间片数目和优先级成正比？**
 
@@ -501,9 +500,7 @@ AI 生成的代码基本满足这些要求：用斜堆接口维护 lab6_run_pool
 
 **4. 32 位无符号 lab6_stride 下 BIG_STRIDE 的取值分析：**
 
-lab6_stride 为 uint32_t，要允许通过 diff = a - b 比较大小关系，前提是任意两进程的理论 stride 差值严格小于 $2^{31}$，即最大允许差值为 $2^{31} - 1 = \text{0x7FFFFFFF}$。
-
-结合上面的不变式，当进程优先级满足 $\text{priority} \ge 1$（ priority == 0 时pass = BIG_STRIDE）时，有：
+lab6_stride 为 uint32_t，要通过 diff = a - b 比较大小关系，前提是任意两进程的理论 stride 差值严格小于 $2^{31}$，即最大允许差值为 $2^{31} - 1 = \text{0x7FFFFFFU}$。因此当进程优先级满足 $\text{priority} \ge 1$（ priority == 0 时pass = BIG_STRIDE）时，有：
 $$S_{\max} - S_{\min} \le P_{\max} \le \text{BIG\_STRIDE}$$
 因此取 BIG_STRIDE = 0x7FFFFFFFU（即 $2^{31} - 1 = 2147483647$）即可确保任意时刻 $S_{\max} - S_{\min} \le 2^{31} - 1 < 2^{31}$，避免落入差值为 $2^{31}$ 的歧义点。此外，当用户设置的 priority > BIG_STRIDE 时整除 BIG_STRIDE / priority 会得到 0，本实现通过 pass == 0 ? 1U : pass 保底为 1，避免该进程 stride 不再增长而饿死其他进程。
 

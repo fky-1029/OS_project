@@ -37,13 +37,14 @@ struct sched_class
      */
 };
 
+// lab6新增：调度队列结构，包括运行队列、进程数量和最大时间片等
 struct run_queue
 {
     list_entry_t run_list;
     unsigned int proc_num;
     int max_time_slice;
     // For lab6 only
-    skew_heap_entry_t *lab6_run_pool;
+    skew_heap_entry_t *lab6_run_pool;   // 调度池的根节点（stride算法）
 };
 
 void sched_init(void);

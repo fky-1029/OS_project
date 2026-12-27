@@ -64,7 +64,7 @@ void sched_init(void)
 
     cprintf("sched class: %s\n", sched_class->name);
 
-    // Challenge 1: 对当前调度类运行共享测试用例并输出指标
+    // Challenge 1: 对当前调度类运行共享测试用例并输出指标（仅测试challenge调度算法）
     sched_challenge_test(sched_class);
 }
 
