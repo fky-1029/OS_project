@@ -35,6 +35,7 @@ sched_class_pick_next(void)
     return sched_class->pick_next(rq);
 }
 
+// 调用调度类的 proc_tick 方法处理当前进程的时间片
 void sched_class_proc_tick(struct proc_struct *proc)
 {
     if (proc != idleproc)
@@ -64,7 +65,7 @@ void sched_init(void)
     cprintf("sched class: %s\n", sched_class->name);
 
     // Challenge 1: 对当前调度类运行共享测试用例并输出指标
-    // sched_challenge_test(sched_class);
+    sched_challenge_test(sched_class);
 }
 
 void wakeup_proc(struct proc_struct *proc)

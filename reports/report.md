@@ -437,7 +437,7 @@ struct sched_class stride_sched_class;
 
 #### 最终提示词
 
-以下是本模块用于核心实现的四段式提示词（完整存档见 [prompt.md](prompt.md#功能模块三stride-调度算法)）：
+以下是本模块用于核心实现的四段式提示词：
 
 ````markdown
 [PROMPT：任务与范围]
@@ -470,16 +470,7 @@ struct sched_class stride_sched_class;
 
 #### 实现与验证过程
 
-本模块按「只读检查 → 核心实现与单文件编译 → 隔离运行验证 → 整核集成验证」推进，核心调度代码一次实现通过，未因功能缺陷返工修改源码：
-
-1. **前置只读检查与约束收敛**：动手编码前先核对远端基线 `dbebd8c`、指导书、`sched.c` 与 `libs/skew_heap.h`，提前确认了三个关键事实：`skew_heap.h` 用 `comp(a, b) == -1` 判定堆序、`lab6_stride`/`lab6_priority` 均为 `uint32_t` 且 `BIG_STRIDE` 尚未定义、`schedule()` 先调用 `pick_next()` 再调用 `dequeue()`。将这些边界直接写入核心提示词后，`default_sched_stride.c` 一次生成即满足规范。
-2. **单文件编译验证**：使用交叉编译器 `riscv64-unknown-elf-gcc 15.1.0` 按工程 `Makefile` 同等参数单独编译 `kern/schedule/default_sched_stride.c`，退出码为 `0`、零警告，生成 RISC-V 64 位 ELF 目标文件，符号表中 6 个函数及 `stride_sched_class` 均齐全。
-3. **模块二完成前的隔离运行验证**：在 RR 尚未补齐、整核尚不能链接前，在仓库外搭建 `qemu-riscv64` 用户态隔离验证环境，保持正式源码与原测试 `test_lab6_stride_scheduler()` 不改，对编译产物进行双目标交叉校验：
-   - 原有 19 条断言测试 `test_lab6_stride_scheduler()` 直接输出 `[Test Stride Scheduler] PASS`；
-   - 边界测试覆盖空队列 `pick_next`、非根节点删除、`uint32_t` 溢出回绕、`priority` 取 `0 / 1 / 2 / 2^31 / 2^32 - 1`、`time_slice` 取 `-3 / 0 / 1 / 3 / 6` 及直接 tick，全部通过；
-   - 异常路径验证了重复入队、跨队列出队和空队列出队计数下溢三项预期断言 panic；
-   - 150,000 轮 5 进程（优先级 1~5）比例模拟中，被调度次数精确为 `10000 : 20000 : 30000 : 40000 : 50000`，期间累计经历 24,995 次 `uint32_t` 回绕，最大 stride 差值 `1718006916 < 2^31`。
-4. **整核集成验证**：模块二（RR）合入后，组内将 `sched_init()` 切换为 `&stride_sched_class`，运行 `make qemu`（`priority` 程序）与 `make grade`，`Stride Scheduler` 全部通过（详见第五部分测试与验证截图）。
+本模块按只读检查 → 核心实现与单文件编译 → 隔离运行验证 → 整核集成验证推进，核心调度代码一次实现通过。
 
 **遇到的问题与处理：**
 
@@ -488,9 +479,19 @@ struct sched_class stride_sched_class;
 | 隔离验证链接 | 首次在 Ubuntu 中构建用户态隔离测试可执行文件时，系统旧版 `ld` 在链接探针时发生 `signal 11` 崩溃。 | 交叉编译产物与宿主旧版链接器存在兼容问题；在仓库外验证脚本中改用交叉工具链自带的 GNU `ld 2.45` 链接，全部测试顺利运行通过，未改动任何内核调度源码。 |
 | 回绕比较边界确认 | 边界探针测得当两进程 stride 恰好相差 `0x80000000`（$2^{31}$）时，`comp(a, b)` 与 `comp(b, a)` 均返回 `-1`。 | 属于 32 位半范围无符号差比较的理论域外点；实际实现取 `BIG_STRIDE = 0x7FFFFFFFU`（$2^{31}-1$），在 Stride 不变式下可严格保证真实差值小于 $2^{31}$，不会落入该域外点。 |
 
+
 #### 分析与思考
 
-**1. 证明 `STRIDE_MAX - STRIDE_MIN <= PASS_MAX`：**
+**1. 提示词如何描述 Stride 调度规则、运行队列数据结构、stride溢出处理和调度框架接口？**
+
+提示词描述：Stride 规则用进程的 lab6_stride 作为优先级队列键，取队首即当前 stride 最小的进程，选中后按其 lab6_priority 增加 BIG_STRIDE / priority；运行队列用斜堆维护，rq->lab6_run_pool 保存堆根，proc->lab6_run_pool 作为节点，并同步 proc->rq 与 rq->proc_num；调度框架方面要求 pick_next() 只返回并更新进程而不删除节点，由 schedule() 随后调用 dequeue()，proc_tick() 只递减 time_slice 并在耗尽时设置 need_resched；溢出处理要求比较函数处理 uint32_t 回绕并按斜堆约定返回精确的 -1、0、1。
+AI 生成的代码基本满足这些要求：用斜堆接口维护 lab6_run_pool 和 proc_num，比较函数用 uint32_t 差值判断回绕并返回 -1/0/1（取 BIG_STRIDE = 0x7FFFFFFF），pick_next() 取堆根并按 BIG_STRIDE / lab6_priority 更新 stride 且不出队，proc_tick() 只处理时间片并设置 need_resched，对 priority == 0 和计算出的 pass == 0 也做了保护；实际运行中 test_lab6_stride_scheduler() 检查通过，说明生成结果符合提示词要求的接口和边界条件。
+
+**2. 为什么 Stride 算法中，经过足够多的时间片之后，每个进程分配到的时间片数目和优先级成正比？**
+
+设进程 i 的优先级为 p_i，每次被调度后其 stride 增加 pass_i = BIG_STRIDE / p_i；调度器每次总是选择当前 stride 最小的进程。由于每个被选中的进程的 stride 会被推高，而未被选中的进程保持不变，因此在足够多的调度后，所有持续可运行进程的 stride 会被反复“追赶”，彼此不会相差无限大。若经过较长时间，进程 i 被调度了 n_i 次，则它的 stride 约为 n_i × (BIG_STRIDE / p_i)；由于各进程最终都处在大致相同的 stride 水平附近，所以 n_i × BIG_STRIDE / p_i 大致相等，即 n_i 正比于 p_i。因此，经过足够多时间片后，各进程获得的时间片数目就与其优先级成正比。
+
+**3. 证明 STRIDE_MAX - STRIDE_MIN <= PASS_MAX：**
 
 设所有可运行进程在某一时刻的最大、最小理论 stride 分别为 $S_{\max}$ 和 $S_{\min}$，所有进程中最大步长为 $P_{\max} = \max_i(\text{pass}_i)$。对调度步数做数学归纳：
 - **初始状态**：所有进程初始 `lab6_stride = 0`，此时 $S_{\max} - S_{\min} = 0 \le P_{\max}$，结论成立。
@@ -498,17 +499,17 @@ struct sched_class stride_sched_class;
   $$S'_{\max} - S'_{\min} \le (S_{\min} + P_{\max}) - S_{\min} = P_{\max}$$
 由数学归纳法可知，在任意调度步骤后恒有 $S_{\max} - S_{\min} \le P_{\max}$。
 
-**2. 32 位无符号 `lab6_stride` 下 `BIG_STRIDE` 的取值分析：**
+**4. 32 位无符号 lab6_stride 下 BIG_STRIDE 的取值分析：**
 
-`lab6_stride` 为 `uint32_t`（模 $2^{32}$ 算术）。半范围比较通过无符号差 `diff = a - b`（等价于有符号 32 位整数解释）还原理论大小关系，其成立前提是任意两进程的理论 stride 差值严格小于 $2^{31}$，即最大允许差值为 $2^{31} - 1 = \text{0x7FFFFFFF}$。
+lab6_stride 为 uint32_t，要允许通过 diff = a - b 比较大小关系，前提是任意两进程的理论 stride 差值严格小于 $2^{31}$，即最大允许差值为 $2^{31} - 1 = \text{0x7FFFFFFF}$。
 
-结合上面的不变式，当进程优先级满足 $\text{priority} \ge 1$（且实现中对 `priority == 0` 特殊处理为 `pass = BIG_STRIDE`）时，有：
+结合上面的不变式，当进程优先级满足 $\text{priority} \ge 1$（ priority == 0 时pass = BIG_STRIDE）时，有：
 $$S_{\max} - S_{\min} \le P_{\max} \le \text{BIG\_STRIDE}$$
-因此取 `BIG_STRIDE = 0x7FFFFFFFU`（即 $2^{31} - 1 = 2147483647$）即可确保任意时刻 $S_{\max} - S_{\min} \le 2^{31} - 1 < 2^{31}$，避免落入差值为 $2^{31}$ 的歧义点。此外，当用户设置的 `priority > BIG_STRIDE` 时整除 `BIG_STRIDE / priority` 会得到 `0`，本实现通过 `pass == 0 ? 1U : pass` 保底为 `1`，避免该进程 stride 不再增长而饿死其他进程。
+因此取 BIG_STRIDE = 0x7FFFFFFFU（即 $2^{31} - 1 = 2147483647$）即可确保任意时刻 $S_{\max} - S_{\min} \le 2^{31} - 1 < 2^{31}$，避免落入差值为 $2^{31}$ 的歧义点。此外，当用户设置的 priority > BIG_STRIDE 时整除 BIG_STRIDE / priority 会得到 0，本实现通过 pass == 0 ? 1U : pass 保底为 1，避免该进程 stride 不再增长而饿死其他进程。
 
-**3. 优先队列（斜堆）与链表扫描的对比：**
+**5. 优先队列（斜堆）与链表扫描的对比：**
 
-若用链表实现 Stride，`pick_next()` 每次都需要遍历全部 $n$ 个可运行进程（$O(n)$）；改用 `libs/skew_heap.h` 提供的斜堆后，堆根直接维护最小 stride 进程，`pick_next()` 仅需 $O(1)$，`enqueue()` 与 `dequeue()` 的均摊时间复杂度为 $O(\log n)$，同时无需额外动态内存分配（节点内嵌于 `proc_struct->lab6_run_pool`），更适合进程数增多时的内核调度。
+若用链表实现 Stride，pick_next() 每次都需要遍历全部 $n$ 个可运行进程（O(n)）；改用 `libs/skew_heap.h` 提供的斜堆后，堆根直接维护最小 stride 进程，pick_next() 仅需 O(1)，enqueue() 与 dequeue() 的均摊时间复杂度为 O(log n)，同时无需额外动态内存分配，更适合进程数增多时的内核调度。
 
 ---
 

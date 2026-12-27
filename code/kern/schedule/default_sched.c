@@ -52,6 +52,7 @@ RR_pick_next(struct run_queue *rq)
     return le2proc(list_next(&(rq->run_list)), run_link);
 }
 
+// 处理当前进程的时间片，每次调用时间片减1，时间片用完则设置 need_resched
 static void
 RR_proc_tick(struct run_queue *rq, struct proc_struct *proc)
 {

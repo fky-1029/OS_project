@@ -166,12 +166,12 @@ static struct proc_struct * alloc_proc(void)
         proc->exit_code = 0;    // lab5新增退出码
         proc->wait_state = 0;   // lab5新增等待状态
         proc->cptr = proc->yptr = proc->optr = NULL;    // lab5新增父子/兄弟关系指针
-        proc->rq = NULL;
-        list_init(&(proc->run_link));
-        proc->time_slice = 0;
-        skew_heap_init(&(proc->lab6_run_pool));
-        proc->lab6_stride = 0;
-        proc->lab6_priority = 0;
+        proc->rq = NULL;                // lab6新增调度队列指针（RR算法）
+        list_init(&(proc->run_link));   // 调度队列链表
+        proc->time_slice = 0;           // 时间片
+        skew_heap_init(&(proc->lab6_run_pool)); // 调度池节点（stride算法）
+        proc->lab6_stride = 0;      // 调度步长
+        proc->lab6_priority = 0;    // 调度优先级
         proc->sched_burst = 0;      // Challenge 1: 初始化 SJF 预计服务时间
         proc->sched_remaining = 0;  // Challenge 1: 初始化 SRTF 剩余服务时间
     }
