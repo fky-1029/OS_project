@@ -148,7 +148,36 @@ RR 用一个双向循环链表 run_list 组织可运行进程：enqueue 加到�
 
 ## 功能模块三：Stride 调度算法
 
-**负责人：**
+**负责人：** 2413671-吕旭婧
+
+````markdown
+[PROMPT：任务与范围]
+
+根据上一轮只读检查，实现我负责的 uCore Lab6 功能模块三：Stride Scheduling。先重新确认远端 lab6 分支是否仍以 dbebd8ca409c07d40d0af34facb9a3f1ff3c619e 为基线；如果模块三已被其他成员修改，先说明差异，不覆盖对方的代码。
+
+在独立的 Lab6 开发目录中，只修改正式工程的 code/kern/schedule/default_sched_stride.c。把原来的模块标记改为包含学号 2413671 的注释。本轮完成实现、检查差异和单文件编译，不提交、不推送。
+
+[RELY：以实际工程为准]
+
+使用当前工程的 struct sched_class、struct run_queue、struct proc_struct、le2proc() 和 libs/skew_heap.h 中的接口。结合 sched.c 的实际调用顺序实现：schedule() 会先调用 pick_next()，随后再调用 dequeue()；时钟节拍通过 sched_class_proc_tick() 转交给当前调度类。
+
+上一轮检查发现斜堆用 comp(a, b) == -1 判断先后，因此比较函数须明确返回 -1、0 或 1。lab6_stride 和 lab6_priority 均为 uint32_t；BIG_STRIDE 尚未定义。具体常量和溢出比较写法请结合工程类型、编译结果及指导书核对，不照搬未经验证的建议。
+
+[GUARANTEE：本轮交付]
+
+在模块三文件中实现 proc_stride_comp_f、stride_init、stride_enqueue、stride_dequeue、stride_pick_next、stride_proc_tick，并定义名为 stride_scheduler 的 stride_sched_class。
+
+完成后给我：实际基线提交、修改文件清单、完整差异、单文件编译命令及结果；解释六个函数如何维护运行队列，并列出尚未运行验证的情况。保留编译日志，不要把“编译通过”写成“调度算法运行通过”。
+
+[SPECIFICATION：实现与检查要求]
+
+1. 使用斜堆保存可运行进程；入队和出队都用斜堆接口的返回值更新 rq->lab6_run_pool，并保持 proc->rq、rq->proc_num 一致。防止重复入队、错误出队和计数下溢。
+2. 比较函数处理 uint32_t stride 回绕，并按斜堆要求返回精确的 -1、0、1。
+3. pick_next() 在空队列返回 NULL；非空时选堆根，按 BIG_STRIDE / priority 更新该进程的 stride，但不删除节点，因为通用 schedule() 随后会调用 dequeue()。避免优先级为零时除零，也检查过大优先级导致步长为零的情况。
+4. 入队时合理处理无效或耗尽的 time_slice；proc_tick() 只递减有效时间片，耗尽时设置 need_resched，不在其中直接调用 schedule()。
+5. 对照现有 test_lab6_stride_scheduler() 的模拟队列构造方式，不加入与其冲突的断言。不要削弱或修改现有测试。
+6. 本轮不改 RR、sched.c、进程管理、时钟中断、公共头文件或 Makefile；不运行包含批量删除的 clean、grade。RR 尚为空时，不为获得整核链接成功而补写其他成员模块。
+````
 
 
 ---
